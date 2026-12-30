@@ -10,7 +10,7 @@
 #define PBP_MAGIC 0x50425000
 #define SFO_MAGIC 0x46535000
 #define MAX_SFO (32 * 1024)
-#define MAX_ICON (512 * 1024)
+#define MAX_PICTURE (1024 * 1024)
 
 Game games[MAX_GAMES];
 int game_count;
@@ -172,7 +172,9 @@ void games_scan(const char *self) {
     qsort(games, game_count, sizeof(Game), by_kind_then_title);
 }
 
-int game_read_icon(const Game *g, void **png, u32 *size) {
+int game_read_picture(const Game *g, int which, void **png, u32 *size) {
+    static const char *names[] = { "PSP_GAME/ICON0.PNG", "PSP_GAME/PIC1.PNG" };
+    int at_head = which == PICTURE_ICON ? 3 : 6;    /* place in the EBOOT.PBP header */
     int ok = 0;
 
     *png = NULL;
@@ -180,7 +182,7 @@ int game_read_icon(const Game *g, void **png, u32 *size) {
         Disc d;
         u32 at;
         if (disc_open(&d, g->path) < 0) return -1;
-        if (disc_find(&d, "PSP_GAME/ICON0.PNG", &at, size) == 0 && *size && *size <= MAX_ICON) {
+        if (disc_find(&d, names[which], &at, size) == 0 && *size && *size <= MAX_PICTURE) {
             *png = malloc(*size);
             ok = *png && disc_read(&d, *png, at, *size) == 0;
         }
@@ -189,11 +191,11 @@ int game_read_icon(const Game *g, void **png, u32 *size) {
         u32 head[10];
         SceUID fd = sceIoOpen(g->path, PSP_O_RDONLY, 0777);
         if (fd < 0) return -1;
-        if (sceIoRead(fd, head, sizeof(head)) == sizeof(head) && head[4] > head[3] &&
-            head[4] - head[3] <= MAX_ICON) {
-            *size = head[4] - head[3];
+        if (sceIoRead(fd, head, sizeof(head)) == sizeof(head) && head[at_head + 1] > head[at_head] &&
+            head[at_head + 1] - head[at_head] <= MAX_PICTURE) {
+            *size = head[at_head + 1] - head[at_head];
             *png = malloc(*size);
-            sceIoLseek(fd, head[3], PSP_SEEK_SET);
+            sceIoLseek(fd, head[at_head], PSP_SEEK_SET);
             ok = *png && sceIoRead(fd, *png, *size) == (int)*size;
         }
         sceIoClose(fd);

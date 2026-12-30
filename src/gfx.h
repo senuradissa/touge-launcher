@@ -23,6 +23,8 @@ void gfx_shutdown(void);
 void image_wrap(Image *img, u32 *pixels, int w, int h);
 int image_stride(int w);
 int image_load(Image *img, const char *path);
+/* Unpacks a PNG into w * h pixels, stretching it if needed. w must be a multiple of 4. */
+int image_decode(u32 *out, int w, int h, const void *data, u32 size);
 
 void draw_rect(int x, int y, int w, int h, u32 color);
 void draw_quad(const float xy[8], u32 color);

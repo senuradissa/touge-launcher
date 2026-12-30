@@ -117,6 +117,32 @@ int image_load(Image *img, const char *path) {
     return 0;
 }
 
+int image_decode(u32 *out, int w, int h, const void *data, u32 size) {
+    png_image png;
+    int ok = 0;
+
+    memset(&png, 0, sizeof(png));
+    png.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_memory(&png, data, size)) return -1;
+    png.format = PNG_FORMAT_RGBA;
+
+    int pw = png.width, ph = png.height;
+    if (pw == w && ph == h) {
+        ok = png_image_finish_read(&png, NULL, out, w * 4, NULL);
+    } else if (pw <= 512 && ph <= 512) {
+        u32 *full = malloc(pw * ph * 4);
+        if (full && png_image_finish_read(&png, NULL, full, pw * 4, NULL)) {
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) out[y * w + x] = full[y * ph / h * pw + x * pw / w];
+            ok = 1;
+        }
+        free(full);
+    }
+    png_image_free(&png);
+    if (ok) sceKernelDcacheWritebackRange(out, w * h * 4);
+    return ok ? 0 : -1;
+}
+
 #define PLAIN 0xFFFFFFFF
 
 static u32 see_through(float alpha) {

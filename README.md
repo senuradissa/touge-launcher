@@ -1,11 +1,15 @@
 # Touge Launcher
 
-A game launcher for the PSP with a mountain-pass theme: a panda two-tone home
-screen, a cup of water for the battery meter, and a downhill run through the
-hairpins when a game starts.
+A game launcher for the PSP, with two looks to choose from:
+
+- **Touge**, a mountain-pass theme: a car driving along as you choose, a cup of
+  water for the battery meter, and a downhill run when a game starts.
+- **Shelf**, a row of games over their own artwork, plus a library with
+  favourites and play history.
 
 Early days. It runs from the Memory Stick and does not write to the PSP's
-internal flash. The only file it saves is `settings.txt` in its own folder.
+internal flash. It saves two files in its own folder: `settings.txt`, and
+`history.txt` with favourites and when games were started.
 
 ## Needs
 
@@ -37,11 +41,11 @@ To get the PSP menu back, hold Select while the PSP starts.
 ## Controls
 
 - Left / Right: choose (hold to go faster)
-- L / R: switch between games and apps
+- L / R: switch between games and apps, or between lists
 - X: start (X again skips the animation, O goes back)
-- Select: night or panda colours (remembered in `settings.txt`)
-- Start: menu (USB, colours, the normal PSP menu)
-- Square: details about how the game starts
+- Select: dark or light background
+- Start: menu (USB, settings, game details, the normal PSP menu)
+- Triangle (Shelf): open the library; Square there marks a favourite
 
 ## Plan
 
@@ -50,6 +54,8 @@ To get the PSP menu back, hold Select while the PSP starts.
 - [x] Launch a game through ARK
 - [x] Touge home screen
 - [x] Launch animation
+- [x] Second style with a library
+- [ ] Icon videos
 - [ ] Sounds, music and rev counter
 
 ## Credits

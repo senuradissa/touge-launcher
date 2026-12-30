@@ -1,8 +1,6 @@
 #include <malloc.h>
-#include <png.h>
 #include <pspkernel.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "games.h"
 #include "icons.h"
@@ -20,37 +18,11 @@ typedef struct {
 } Slot;
 
 static Slot slots[SLOTS];
+static const int *volatile order;
+static volatile int order_count;
 static volatile int focus;
 static volatile int stopping;
 static SceUID thread = -1;
-
-static int decode(const void *data, u32 size, u32 *out) {
-    png_image png;
-
-    memset(&png, 0, sizeof(png));
-    png.version = PNG_IMAGE_VERSION;
-    if (!png_image_begin_read_from_memory(&png, data, size)) return -1;
-    png.format = PNG_FORMAT_RGBA;
-
-    int ok = 0;
-    if (png.width == ICON_W && png.height == ICON_H) {
-        ok = png_image_finish_read(&png, NULL, out, ICON_W * 4, NULL);
-    } else if (png.width <= 480 && png.height <= 272) {
-        /* An unusual size: stretch it to fit. */
-        int w = png.width, h = png.height;
-        u32 *full = malloc(w * h * 4);
-        if (full && png_image_finish_read(&png, NULL, full, w * 4, NULL)) {
-            for (int y = 0; y < ICON_H; y++)
-                for (int x = 0; x < ICON_W; x++)
-                    out[y * ICON_W + x] = full[y * h / ICON_H * w + x * w / ICON_W];
-            ok = 1;
-        }
-        free(full);
-    }
-    png_image_free(&png);
-    if (ok) sceKernelDcacheWritebackRange(out, ICON_W * ICON_H * 4);
-    return ok ? 0 : -1;
-}
 
 static Slot *find(int game) {
     for (int i = 0; i < SLOTS; i++)
@@ -58,29 +30,37 @@ static Slot *find(int game) {
     return NULL;
 }
 
+static int game_at(int position) {
+    return order ? order[position] : position;
+}
+
 /* The nearest game to the selected one that still needs its icon. */
 static int next_wanted(void) {
-    int at = focus;
+    int at = focus, count = order_count;
     for (int d = 0; d <= AHEAD; d++) {
-        if (at + d < game_count && !find(at + d)) return at + d;
-        if (d <= BEHIND && at - d >= 0 && !find(at - d)) return at - d;
+        if (at + d < count && !find(game_at(at + d))) return game_at(at + d);
+        if (d <= BEHIND && at - d >= 0 && at - d < count && !find(game_at(at - d)))
+            return game_at(at - d);
     }
     return -1;
 }
 
-/* An empty slot, or the one furthest from the selected game. */
+static int is_near(int game) {
+    for (int i = focus - BEHIND; i <= focus + AHEAD; i++)
+        if (i >= 0 && i < order_count && game_at(i) == game) return 1;
+    return 0;
+}
+
+/* An empty slot, or one whose game is not near the selected one. */
 static Slot *free_slot(void) {
-    Slot *best = &slots[0];
-    int far = -1;
-    for (int i = 0; i < SLOTS; i++) {
+    static int next;
+    for (int i = 0; i < SLOTS; i++)
         if (slots[i].state == EMPTY) return &slots[i];
-        int d = abs(slots[i].game - focus);
-        if (d > far) {
-            far = d;
-            best = &slots[i];
-        }
+    for (int i = 0; i < SLOTS; i++) {
+        next = (next + 1) % SLOTS;
+        if (!is_near(slots[next].game)) break;
     }
-    return best;
+    return &slots[next];
 }
 
 static int loader(SceSize args, void *argp) {
@@ -100,8 +80,8 @@ static int loader(SceSize args, void *argp) {
 
         void *png = NULL;
         u32 size = 0;
-        int ok = game_read_icon(&games[game], &png, &size) == 0 &&
-                 decode(png, size, s->image.pixels) == 0;
+        int ok = game_read_picture(&games[game], PICTURE_ICON, &png, &size) == 0 &&
+                 image_decode(s->image.pixels, ICON_W, ICON_H, png, size) == 0;
         free(png);
         s->state = ok ? READY : MISSING;
     }
@@ -134,8 +114,14 @@ void icons_forget(void) {
     for (int i = 0; i < SLOTS; i++) slots[i].state = EMPTY;
 }
 
-void icons_focus(int game) {
-    focus = game;
+void icons_order(const int *games_in_order, int count) {
+    order_count = 0;
+    order = games_in_order;
+    order_count = count;
+}
+
+void icons_focus(int position) {
+    focus = position;
 }
 
 const Image *icons_get(int game, int *missing) {

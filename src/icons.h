@@ -13,8 +13,12 @@ void icons_stop(void);
 /* Drops every icon, for when the list of games changes. Stop first. */
 void icons_forget(void);
 
-/* Says which game is selected; its neighbours load first. */
-void icons_focus(int game);
+/* The order the games are shown in, which must stay valid; NULL is the order of
+ * games[]. */
+void icons_order(const int *games_in_order, int count);
+
+/* Says which place in that order is selected; its neighbours load first. */
+void icons_focus(int position);
 
 /* The icon, or NULL while it is loading. missing is set if it has none. */
 const Image *icons_get(int game, int *missing);

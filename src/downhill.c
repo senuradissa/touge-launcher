@@ -53,6 +53,10 @@ static int loader(SceSize args, void *argp) {
 }
 
 void downhill_load(const Image *wheel_image) {
+    static int started;
+
+    if (started) return;
+    started = 1;
     wheel = wheel_image;
     /* Lower priority than the icons, which are needed first. */
     thread = sceKernelCreateThread("downhill", loader, 41, 64 * 1024, THREAD_ATTR_USER, NULL);
