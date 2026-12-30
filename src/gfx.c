@@ -117,12 +117,18 @@ int image_load(Image *img, const char *path) {
     return 0;
 }
 
-static void use_image(const Image *img, int filter, float alpha) {
+#define PLAIN 0xFFFFFFFF
+
+static u32 see_through(float alpha) {
+    return (u32)(alpha * 255) << 24 | 0xFFFFFF;
+}
+
+static void use_image(const Image *img, int filter, u32 color) {
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
     sceGuTexImage(0, img->tex_w, img->tex_h, img->stride, img->pixels);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuColor((u32)(alpha * 255) << 24 | 0xFFFFFF);
+    sceGuColor(color);
     sceGuTexFilter(filter, filter);
     sceGuTexWrap(GU_CLAMP, GU_CLAMP);
 }
@@ -148,7 +154,7 @@ void draw_quad(const float xy[8], u32 color) {
     sceGuDrawArray(GU_TRIANGLE_FAN, GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, 0, p);
 }
 
-static void draw_strips(const Image *img, int x, int y, int w, int h, float alpha) {
+static void draw_strips(const Image *img, int x, int y, int w, int h, u32 color) {
     /* Narrow strips draw faster, because they fit the texture cache. */
     int strips = (img->w + 63) / 64;
     Sprite *s = sceGuGetMemory(strips * 2 * sizeof(Sprite));
@@ -158,21 +164,25 @@ static void draw_strips(const Image *img, int x, int y, int w, int h, float alph
         s[i * 2] = (Sprite){ u0, 0, x + u0 * w / img->w, y, 0 };
         s[i * 2 + 1] = (Sprite){ u1, img->h, x + u1 * w / img->w, y + h, 0 };
     }
-    use_image(img, w == img->w && h == img->h ? GU_NEAREST : GU_LINEAR, alpha);
+    use_image(img, w == img->w && h == img->h ? GU_NEAREST : GU_LINEAR, color);
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D,
                    strips * 2, 0, s);
 }
 
 void draw_scaled(const Image *img, int x, int y, int w, int h) {
-    draw_strips(img, x, y, w, h, 1);
+    draw_strips(img, x, y, w, h, PLAIN);
 }
 
 void draw_image(const Image *img, int x, int y) {
-    draw_strips(img, x, y, img->w, img->h, 1);
+    draw_strips(img, x, y, img->w, img->h, PLAIN);
+}
+
+void draw_tinted(const Image *img, int x, int y, u32 color) {
+    draw_strips(img, x, y, img->w, img->h, color);
 }
 
 void draw_faded(const Image *img, int x, int y, float alpha) {
-    draw_strips(img, x, y, img->w, img->h, alpha);
+    draw_strips(img, x, y, img->w, img->h, see_through(alpha));
 }
 
 void draw_sprite(const Image *img, float cx, float cy, float w, float h, float angle, float alpha) {
@@ -185,7 +195,7 @@ void draw_sprite(const Image *img, float cx, float cy, float w, float h, float a
         c[i] = (Corner){ (unit[i][0] + 1) / 2 * img->w, (unit[i][1] + 1) / 2 * img->h,
                          cx + x * co - y * si, cy + x * si + y * co, 0 };
     }
-    use_image(img, GU_LINEAR, alpha);
+    use_image(img, GU_LINEAR, see_through(alpha));
     sceGuDrawArray(GU_TRIANGLE_FAN, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                    4, 0, c);
 }

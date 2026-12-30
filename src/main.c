@@ -16,11 +16,21 @@ PSP_MODULE_INFO("TougeLauncher", 0, 0, 3);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define WHITE RGB(0xF4F4F0)
-#define INK RGB(0x111111)
-#define GREY RGB(0x62656A)
-#define RED RGB(0xD3201F)
-#define WATER RGB(0x69B7E0)
+#define SETTINGS "settings.txt"
+
+typedef struct {
+    const char *name;
+    u32 paper, ink, grey, faint, tile, line, red, water;
+} Theme;
+
+static const Theme themes[] = {
+    { "night", RGB(0x101418), RGB(0xE6E7E3), RGB(0x9BA1A8), RGB(0x646B73), RGB(0x262D34),
+      RGB(0x59626B), RGB(0xFF6A60), RGB(0x69B7E0) },
+    { "panda", RGB(0xF4F4F0), RGB(0x111111), RGB(0x62656A), RGB(0x8A8D92), RGB(0xD5D8D8),
+      RGB(0x111111), RGB(0xD3201F), RGB(0x69B7E0) },
+};
+#define THEMES (int)(sizeof(themes) / sizeof(themes[0]))
+static const Theme *theme = &themes[0];
 
 /* The shelf: the selected game is full size, the rest are smaller. */
 #define SHELF_X 32
@@ -61,6 +71,25 @@ static int callback_thread(SceSize args, void *argp) {
     return 0;
 }
 
+static void load_settings(void) {
+    char name[16];
+    FILE *f = fopen(SETTINGS, "r");
+
+    if (!f) return;
+    if (fscanf(f, "theme=%15s", name) == 1)
+        for (int i = 0; i < THEMES; i++)
+            if (!strcmp(name, themes[i].name)) theme = &themes[i];
+    fclose(f);
+}
+
+static void next_theme(void) {
+    theme = &themes[(theme - themes + 1) % THEMES];
+    FILE *f = fopen(SETTINGS, "w");
+    if (!f) return;     /* the theme still changes, but is not remembered */
+    fprintf(f, "theme=%s\n", theme->name);
+    fclose(f);
+}
+
 static float clamp(float v, float low, float high) {
     return v < low ? low : v > high ? high : v;
 }
@@ -71,15 +100,15 @@ static void draw_status(void) {
 
     sceRtcGetCurrentClockLocalTime(&now);
     snprintf(clock, sizeof(clock), "%02d:%02d", now.hour, now.minute);
-    draw_text(434, 25, .8f, INK, ALIGN_RIGHT, clock);
+    draw_text(434, 25, .8f, theme->ink, ALIGN_RIGHT, clock);
 
     /* The battery is a cup of water. */
     int charge = scePowerGetBatteryLifePercent();
     float full = clamp(charge / 100.0f, 0, 1);
     float top = 28 - 16.5f * full, lean = 1.9f * full;
     float water[8] = { 446.2f - lean, top, 454.8f + lean, top, 454.8f, 28, 446.2f, 28 };
-    draw_quad(water, charge >= 0 && charge <= 15 ? RED : WATER);
-    draw_image(&cup, 442, 9);
+    draw_quad(water, charge >= 0 && charge <= 15 ? theme->red : theme->water);
+    draw_tinted(&cup, 442, 9, theme->ink);
 }
 
 static void draw_game(int game, int x, int y, int w, int h) {
@@ -90,18 +119,18 @@ static void draw_game(int game, int x, int y, int w, int h) {
         draw_scaled(icon, x, y, w, h);
         return;
     }
-    draw_rect(x, y, w, h, RGB(0xD5D8D8));
-    if (missing) draw_text_in(x + 5, y + h / 2 + 4, w - 10, .6f, GREY, games[game].title);
+    draw_rect(x, y, w, h, theme->tile);
+    if (missing) draw_text_in(x + 5, y + h / 2 + 4, w - 10, .6f, theme->grey, games[game].title);
 }
 
 static void draw_home(int error) {
     Section *s = &sections[current];
 
-    gfx_begin(WHITE);
+    gfx_begin(theme->paper);
 
     float tab_x = SHELF_X;
     for (int i = 0; i < 2; i++)
-        tab_x = draw_text(tab_x, 25, .85f, i == current ? INK : RGB(0x9A9DA1), ALIGN_LEFT,
+        tab_x = draw_text(tab_x, 25, .85f, i == current ? theme->ink : theme->faint, ALIGN_LEFT,
                           sections[i].name) + 16;
     draw_status();
 
@@ -120,24 +149,25 @@ static void draw_home(int error) {
 
     if (s->count) {
         const Game *g = &games[s->first + s->selected];
-        draw_text_sliding(SHELF_X, 142, 312, 1.1f, INK, g->title);
+        draw_text_sliding(SHELF_X, 142, 312, 1.1f, theme->ink, g->title);
         if (error) {
             char text[48];
             snprintf(text, sizeof(text), "Could not start. Error %08X", error);
-            draw_text(SHELF_X, 158, .65f, RED, ALIGN_LEFT, text);
+            draw_text(SHELF_X, 158, .65f, theme->red, ALIGN_LEFT, text);
         } else {
-            draw_text(SHELF_X, 158, .65f, GREY, ALIGN_LEFT, game_kind_name(g->kind));
+            draw_text(SHELF_X, 158, .65f, theme->grey, ALIGN_LEFT, game_kind_name(g->kind));
         }
     } else {
-        draw_text(SHELF_X, 90, .8f, GREY, ALIGN_LEFT,
+        draw_text(SHELF_X, 90, .8f, theme->grey, ALIGN_LEFT,
                   current ? "No apps in PSP/GAME" : "No games in the ISO or PSP/GAME folders");
     }
-    draw_image(&sign, 358, 126);
+    draw_tinted(&sign, 358, 126, theme->ink);
 
     /* The car drives along as the list scrolls. */
     float along = s->count > 1 ? clamp(s->at / (s->count - 1), 0, 1) * CAR_TRAVEL : 0;
     int x = CAR_START + (int)(along + .5f);
     draw_image(&road, 0, ROAD_Y);
+    draw_rect(0, ROAD_Y - 1, SCREEN_W, 1, theme->line);
     draw_image(&car, x, CAR_Y);
     draw_sprite(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
     draw_sprite(&wheel, x + 1025 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
@@ -149,20 +179,20 @@ static void draw_details(const Game *g, const char *text, int error) {
     char line[256];
     float y = 62;
 
-    gfx_begin(WHITE);
-    draw_text_sliding(SHELF_X, 32, 416, 1.0f, INK, g->title);
+    gfx_begin(theme->paper);
+    draw_text_sliding(SHELF_X, 32, 416, 1.0f, theme->ink, g->title);
     while (*text) {
         int n = strcspn(text, "\n");
         snprintf(line, sizeof(line), "%.*s", n, text);
-        draw_text(SHELF_X, y, .65f, GREY, ALIGN_LEFT, line);
+        draw_text(SHELF_X, y, .65f, theme->grey, ALIGN_LEFT, line);
         text += n + (text[n] == '\n');
         y += 18;
     }
     if (error) {
         snprintf(line, sizeof(line), "Could not start. Error %08X", error);
-        draw_text(SHELF_X, 232, .7f, RED, ALIGN_LEFT, line);
+        draw_text(SHELF_X, 232, .7f, theme->red, ALIGN_LEFT, line);
     }
-    draw_text(SHELF_X, 256, .7f, INK, ALIGN_LEFT,
+    draw_text(SHELF_X, 256, .7f, theme->ink, ALIGN_LEFT,
               "X  Start      Triangle  Start with EBOOT.BIN      O  Back");
     gfx_end();
 }
@@ -184,16 +214,17 @@ int main(int argc, char *argv[]) {
     if (t >= 0) sceKernelStartThread(t, 0, 0);
 
     gfx_init();
+    load_settings();
     image_load(&car, "assets/car.png");
     image_load(&wheel, "assets/wheel.png");
     image_load(&road, "assets/road.png");
     image_load(&sign, "assets/sign.png");
     image_load(&cup, "assets/cup.png");
     for (int i = 0; i < 2; i++) {
-        gfx_begin(WHITE);
+        gfx_begin(theme->paper);
         draw_image(&road, 0, ROAD_Y);
-        draw_image(&sign, 358, 126);
-        draw_text(SHELF_X, 90, .8f, GREY, ALIGN_LEFT, "Looking for games");
+        draw_tinted(&sign, 358, 126, theme->ink);
+        draw_text(SHELF_X, 90, .8f, theme->grey, ALIGN_LEFT, "Looking for games");
         gfx_end();
     }
 
@@ -216,6 +247,8 @@ int main(int argc, char *argv[]) {
 
         Section *s = &sections[current];
         Game *g = s->count ? &games[s->first + s->selected] : NULL;
+
+        if (pressed & PSP_CTRL_SELECT) next_theme();
 
         if (in_details) {
             if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE))

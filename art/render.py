@@ -79,10 +79,10 @@ def images():
                             f'style="display:block">{wheels[0]}</svg>')
     yield "road", 480, 107, road(("#1a242e", "#52636f"), 330)
     yield "sign", 104, 34, ('<div style="font-family:\'Shippori Mincho\';font-weight:800;'
-                            'color:#111;text-align:center;line-height:1.05"><div style="font-size:17px">'
+                            'color:#fff;text-align:center;line-height:1.05"><div style="font-size:17px">'
                             '藤原とうふ店</div><div style="font-size:11px">（自家用）</div></div>')
     yield "cup", 18, 21, ('<svg width="17" height="20.4" viewBox="0 0 40 48" style="display:block">'
-                          '<path d="M5 3 H35 L31 45 H9Z" fill="none" stroke="#111" stroke-width="3.6" '
+                          '<path d="M5 3 H35 L31 45 H9Z" fill="none" stroke="#fff" stroke-width="3.6" '
                           'stroke-linejoin="round"/></svg>')
     yield "night", 480, 272, road(("#0b1016", "#2b3a47"), 0)
     yield "bigcar", 340, 112, re.sub(r"<g>.*?</g>", "", car(340, False), flags=re.S)
@@ -112,14 +112,19 @@ def main():
             # Browsers have a minimum window size, so draw in a corner and crop there.
             page.write_text(f'<!doctype html><meta charset="utf-8">{FONT}<style>html,body{{margin:0;'
                             f'background:transparent;overflow:hidden}}</style>{html}', encoding="utf-8")
-            subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--disable-lcd-text",
-                            "--default-background-color=00000000", f"--user-data-dir={tmp}/{name}",
-                            f"--window-size={w},{h}", "--timeout=5000", f"--screenshot={png}",
-                            page.as_uri()], check=True, capture_output=True, timeout=60)
-            for _ in range(20):
+            for attempt in range(4):    # now and then the browser exits without a picture
+                subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run",
+                                "--hide-scrollbars", "--disable-lcd-text",
+                                "--default-background-color=00000000",
+                                f"--user-data-dir={tmp}/{name}{attempt}", f"--window-size={w},{h}",
+                                "--timeout=5000", f"--screenshot={png}", page.as_uri()],
+                               check=True, capture_output=True, timeout=60)
+                for _ in range(8):
+                    if png.exists():
+                        break
+                    time.sleep(.5)
                 if png.exists():
                     break
-                time.sleep(.5)
             out = ROOT / ("ICON0.PNG" if name == "icon0" else f"assets/{name}.png")
             out.write_bytes(png.read_bytes())
             print(out.name, w, h, len(out.read_bytes()))

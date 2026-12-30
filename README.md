@@ -5,7 +5,7 @@ screen, a cup of water for the battery meter, and a downhill run through the
 hairpins when a game starts.
 
 Early days. It runs from the Memory Stick and does not write to the PSP's
-internal flash.
+internal flash. The only file it saves is `settings.txt` in its own folder.
 
 ## Needs
 
@@ -27,6 +27,7 @@ needs Microsoft Edge or Chrome.
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games and apps
 - X: start (X again skips the animation, O goes back)
+- Select: night or panda colours (remembered in `settings.txt`)
 - Square: details about how the game starts
 
 ## Plan

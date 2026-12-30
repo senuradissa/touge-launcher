@@ -30,6 +30,8 @@ void draw_image(const Image *img, int x, int y);
 void draw_scaled(const Image *img, int x, int y, int w, int h);
 /* Centred on cx, cy, turned clockwise by angle. alpha goes from 0 to 1. */
 void draw_sprite(const Image *img, float cx, float cy, float w, float h, float angle, float alpha);
+/* For white pictures: draws them in a colour. */
+void draw_tinted(const Image *img, int x, int y, u32 color);
 void draw_faded(const Image *img, int x, int y, float alpha);
 
 enum { ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
