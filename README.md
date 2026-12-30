@@ -22,7 +22,7 @@ open Touge Launcher from Game > Memory Stick.
 ## Plan
 
 - [x] App that starts on the PSP
-- [ ] List the games on the Memory Stick
+- [x] List the games on the Memory Stick
 - [ ] Launch a game through ARK
 - [ ] Touge home screen
 - [ ] Launch animation
