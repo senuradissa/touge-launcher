@@ -1,0 +1,11 @@
+build/
+dist/
+
+# Personal files and games never belong in the repo
+*.iso
+*.cso
+*.zso
+*.pbp
+*.mp3
+*.at3
+/user/
