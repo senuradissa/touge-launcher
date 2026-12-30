@@ -28,7 +28,9 @@ void draw_rect(int x, int y, int w, int h, u32 color);
 void draw_quad(const float xy[8], u32 color);
 void draw_image(const Image *img, int x, int y);
 void draw_scaled(const Image *img, int x, int y, int w, int h);
-void draw_rotated(const Image *img, float cx, float cy, float size, float angle);
+/* Centred on cx, cy, turned clockwise by angle. alpha goes from 0 to 1. */
+void draw_sprite(const Image *img, float cx, float cy, float w, float h, float angle, float alpha);
+void draw_faded(const Image *img, int x, int y, float alpha);
 
 enum { ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
 /* y is the line the letters stand on; size 1.0 is about 16 pixels tall. */

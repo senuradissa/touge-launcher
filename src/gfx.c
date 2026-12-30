@@ -117,11 +117,12 @@ int image_load(Image *img, const char *path) {
     return 0;
 }
 
-static void use_image(const Image *img, int filter) {
+static void use_image(const Image *img, int filter, float alpha) {
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
     sceGuTexImage(0, img->tex_w, img->tex_h, img->stride, img->pixels);
-    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuColor((u32)(alpha * 255) << 24 | 0xFFFFFF);
     sceGuTexFilter(filter, filter);
     sceGuTexWrap(GU_CLAMP, GU_CLAMP);
 }
@@ -147,7 +148,7 @@ void draw_quad(const float xy[8], u32 color) {
     sceGuDrawArray(GU_TRIANGLE_FAN, GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, 0, p);
 }
 
-void draw_scaled(const Image *img, int x, int y, int w, int h) {
+static void draw_strips(const Image *img, int x, int y, int w, int h, float alpha) {
     /* Narrow strips draw faster, because they fit the texture cache. */
     int strips = (img->w + 63) / 64;
     Sprite *s = sceGuGetMemory(strips * 2 * sizeof(Sprite));
@@ -157,26 +158,34 @@ void draw_scaled(const Image *img, int x, int y, int w, int h) {
         s[i * 2] = (Sprite){ u0, 0, x + u0 * w / img->w, y, 0 };
         s[i * 2 + 1] = (Sprite){ u1, img->h, x + u1 * w / img->w, y + h, 0 };
     }
-    use_image(img, w == img->w && h == img->h ? GU_NEAREST : GU_LINEAR);
+    use_image(img, w == img->w && h == img->h ? GU_NEAREST : GU_LINEAR, alpha);
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D,
                    strips * 2, 0, s);
 }
 
-void draw_image(const Image *img, int x, int y) {
-    draw_scaled(img, x, y, img->w, img->h);
+void draw_scaled(const Image *img, int x, int y, int w, int h) {
+    draw_strips(img, x, y, w, h, 1);
 }
 
-void draw_rotated(const Image *img, float cx, float cy, float size, float angle) {
+void draw_image(const Image *img, int x, int y) {
+    draw_strips(img, x, y, img->w, img->h, 1);
+}
+
+void draw_faded(const Image *img, int x, int y, float alpha) {
+    draw_strips(img, x, y, img->w, img->h, alpha);
+}
+
+void draw_sprite(const Image *img, float cx, float cy, float w, float h, float angle, float alpha) {
     static const float unit[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
     Corner *c = sceGuGetMemory(4 * sizeof(Corner));
-    float si = sinf(angle) * size / 2, co = cosf(angle) * size / 2;
+    float si = sinf(angle), co = cosf(angle);
 
     for (int i = 0; i < 4; i++) {
-        float x = unit[i][0], y = unit[i][1];
-        c[i] = (Corner){ (x + 1) / 2 * img->w, (y + 1) / 2 * img->h,
+        float x = unit[i][0] * w / 2, y = unit[i][1] * h / 2;
+        c[i] = (Corner){ (unit[i][0] + 1) / 2 * img->w, (unit[i][1] + 1) / 2 * img->h,
                          cx + x * co - y * si, cy + x * si + y * co, 0 };
     }
-    use_image(img, GU_LINEAR);
+    use_image(img, GU_LINEAR, alpha);
     sceGuDrawArray(GU_TRIANGLE_FAN, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
                    4, 0, c);
 }

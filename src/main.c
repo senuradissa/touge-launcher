@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "downhill.h"
 #include "games.h"
 #include "gfx.h"
 #include "icons.h"
@@ -138,8 +139,8 @@ static void draw_home(int error) {
     int x = CAR_START + (int)(along + .5f);
     draw_image(&road, 0, ROAD_Y);
     draw_image(&car, x, CAR_Y);
-    draw_rotated(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, along / WHEEL_R);
-    draw_rotated(&wheel, x + 1025 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, along / WHEEL_R);
+    draw_sprite(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
+    draw_sprite(&wheel, x + 1025 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
 
     gfx_end();
 }
@@ -167,6 +168,7 @@ static void draw_details(const Game *g, const char *text, int error) {
 }
 
 static int start_game(const Game *g, int use_eboot) {
+    if (!downhill_play(g->title, &running)) return 0;
     icons_stop();
     int error = game_launch(g, use_eboot);
     icons_start();
@@ -203,6 +205,7 @@ int main(int argc, char *argv[]) {
     if (!sections[0].count && sections[1].count) current = 1;
     icons_focus(sections[current].first);
     icons_start();
+    downhill_load(&wheel);
 
     while (running) {
         SceCtrlData pad;
@@ -216,7 +219,7 @@ int main(int argc, char *argv[]) {
 
         if (in_details) {
             if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE))
-                error = start_game(g, pressed & PSP_CTRL_TRIANGLE);
+                error = start_game(g, pressed & PSP_CTRL_TRIANGLE), before = ~0u;
             if (pressed & PSP_CTRL_CIRCLE) in_details = error = 0;
             draw_details(g, details, error);
             continue;
@@ -241,7 +244,10 @@ int main(int argc, char *argv[]) {
         }
         icons_focus(s->first + s->selected);
 
-        if ((pressed & PSP_CTRL_CROSS) && g && s == &sections[current]) error = start_game(g, 0);
+        if ((pressed & PSP_CTRL_CROSS) && g && s == &sections[current]) {
+            error = start_game(g, 0);
+            before = ~0u;   /* ignore buttons still held from the animation */
+        }
         if ((pressed & PSP_CTRL_SQUARE) && s->count) {
             game_describe(&games[s->first + s->selected], details, sizeof(details));
             in_details = 1;

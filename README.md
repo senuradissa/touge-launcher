@@ -26,7 +26,7 @@ needs Microsoft Edge or Chrome.
 
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games and apps
-- X: start
+- X: start (X again skips the animation, O goes back)
 - Square: details about how the game starts
 
 ## Plan
@@ -35,7 +35,7 @@ needs Microsoft Edge or Chrome.
 - [x] List the games on the Memory Stick
 - [x] Launch a game through ARK
 - [x] Touge home screen
-- [ ] Launch animation
+- [x] Launch animation
 - [ ] Sounds, music and rev counter
 
 ## Credits
