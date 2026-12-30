@@ -10,6 +10,7 @@
 #define PBP_MAGIC 0x50425000
 #define SFO_MAGIC 0x46535000
 #define MAX_SFO (32 * 1024)
+#define MAX_ICON (512 * 1024)
 
 Game games[MAX_GAMES];
 int game_count;
@@ -171,7 +172,36 @@ void games_scan(const char *self) {
     qsort(games, game_count, sizeof(Game), by_kind_then_title);
 }
 
+int game_read_icon(const Game *g, void **png, u32 *size) {
+    int ok = 0;
+
+    *png = NULL;
+    if (g->kind == GAME_DISC) {
+        Disc d;
+        u32 at;
+        if (disc_open(&d, g->path) < 0) return -1;
+        if (disc_find(&d, "PSP_GAME/ICON0.PNG", &at, size) == 0 && *size && *size <= MAX_ICON) {
+            *png = malloc(*size);
+            ok = *png && disc_read(&d, *png, at, *size) == 0;
+        }
+        disc_close(&d);
+    } else {
+        u32 head[10];
+        SceUID fd = sceIoOpen(g->path, PSP_O_RDONLY, 0777);
+        if (fd < 0) return -1;
+        if (sceIoRead(fd, head, sizeof(head)) == sizeof(head) && head[4] > head[3] &&
+            head[4] - head[3] <= MAX_ICON) {
+            *size = head[4] - head[3];
+            *png = malloc(*size);
+            sceIoLseek(fd, head[3], PSP_SEEK_SET);
+            ok = *png && sceIoRead(fd, *png, *size) == (int)*size;
+        }
+        sceIoClose(fd);
+    }
+    return ok ? 0 : -1;
+}
+
 const char *game_kind_name(GameKind kind) {
-    static const char *names[] = { "PSP", "Store", "PS1", "App" };
+    static const char *names[] = { "PSP", "PlayStation Store", "PS1", "App" };
     return names[kind];
 }

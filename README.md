@@ -19,12 +19,22 @@ internal flash.
 Copy the `PSP` folder from `dist` to the top level of the Memory Stick, then
 open Touge Launcher from Game > Memory Stick.
 
+The images in `assets` and `ICON0.PNG` are made by `python art/render.py`, which
+needs Microsoft Edge or Chrome.
+
+## Controls
+
+- Left / Right: choose (hold to go faster)
+- L / R: switch between games and apps
+- X: start
+- Square: details about how the game starts
+
 ## Plan
 
 - [x] App that starts on the PSP
 - [x] List the games on the Memory Stick
 - [x] Launch a game through ARK
-- [ ] Touge home screen
+- [x] Touge home screen
 - [ ] Launch animation
 - [ ] Sounds, music and rev counter
 

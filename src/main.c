@@ -1,24 +1,51 @@
+#include <math.h>
 #include <pspctrl.h>
-#include <pspdebug.h>
-#include <pspdisplay.h>
 #include <pspkernel.h>
 #include <psppower.h>
+#include <psprtc.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "games.h"
+#include "gfx.h"
+#include "icons.h"
 #include "launch.h"
 
-PSP_MODULE_INFO("TougeLauncher", 0, 0, 2);
+PSP_MODULE_INFO("TougeLauncher", 0, 0, 3);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
-#define ROWS 24
-#define WHITE 0xFFFFFFFF
-#define GREY 0xFF999999
-#define YELLOW 0xFF33CCFF
-#define RED 0xFF5555FF
+#define WHITE RGB(0xF4F4F0)
+#define INK RGB(0x111111)
+#define GREY RGB(0x62656A)
+#define RED RGB(0xD3201F)
+#define WATER RGB(0x69B7E0)
+
+/* The shelf: the selected game is full size, the rest are smaller. */
+#define SHELF_X 32
+#define SHELF_Y 41
+#define SMALL_W 86
+#define SMALL_H 48
+#define GAP 12
+
+#define ROAD_Y 165
+#define CAR_Y 208
+#define CAR_START 14
+#define CAR_TRAVEL 284
+#define WHEEL_R 9.9f
 
 static volatile int running = 1;
+static Image car, wheel, road, sign, cup;
+
+typedef struct {
+    const char *name;
+    int first, count;
+    int selected;       /* within the section */
+    float at;           /* where the shelf has scrolled to */
+} Section;
+
+static Section sections[2] = { { .name = "Games" }, { .name = "Apps" } };
+static int current;
 
 static int on_exit(int a, int b, void *c) {
     (void)a; (void)b; (void)c;
@@ -33,130 +60,202 @@ static int callback_thread(SceSize args, void *argp) {
     return 0;
 }
 
-/* The debug font only has ASCII, so other characters show as '?'. */
-static void ascii(char *out, int size, const char *in) {
-    int n = 0;
-    for (; *in && n < size - 1; in++) {
-        unsigned char c = *in;
-        if ((c & 0xC0) == 0x80) continue;
-        out[n++] = c >= 32 && c < 127 ? c : (c < 32 ? ' ' : '?');
-    }
-    out[n] = 0;
+static float clamp(float v, float low, float high) {
+    return v < low ? low : v > high ? high : v;
 }
 
-static void draw(int selected, int error) {
-    char title[48];
-    int top = selected - ROWS / 2;
+static void draw_status(void) {
+    ScePspDateTime now;
+    char clock[16];
 
-    if (top > game_count - ROWS) top = game_count - ROWS;
-    if (top < 0) top = 0;
+    sceRtcGetCurrentClockLocalTime(&now);
+    snprintf(clock, sizeof(clock), "%02d:%02d", now.hour, now.minute);
+    draw_text(434, 25, .8f, INK, ALIGN_RIGHT, clock);
 
-    pspDebugScreenSetXY(0, 1);
-    pspDebugScreenSetTextColor(WHITE);
-    pspDebugScreenPrintf("  Touge Launcher    %d found    Battery %d%%   \n\n", game_count,
-                         scePowerGetBatteryLifePercent());
-    for (int i = top; i < top + ROWS; i++) {
-        if (i < game_count) {
-            ascii(title, sizeof(title), games[i].title);
-            pspDebugScreenSetTextColor(i == selected ? YELLOW : GREY);
-            pspDebugScreenPrintf(" %c %-5s %-47s\n", i == selected ? '>' : ' ',
-                                 game_kind_name(games[i].kind), title);
+    /* The battery is a cup of water. */
+    int charge = scePowerGetBatteryLifePercent();
+    float full = clamp(charge / 100.0f, 0, 1);
+    float top = 28 - 16.5f * full, lean = 1.9f * full;
+    float water[8] = { 446.2f - lean, top, 454.8f + lean, top, 454.8f, 28, 446.2f, 28 };
+    draw_quad(water, charge >= 0 && charge <= 15 ? RED : WATER);
+    draw_image(&cup, 442, 9);
+}
+
+static void draw_game(int game, int x, int y, int w, int h) {
+    int missing;
+    const Image *icon = icons_get(game, &missing);
+
+    if (icon) {
+        draw_scaled(icon, x, y, w, h);
+        return;
+    }
+    draw_rect(x, y, w, h, RGB(0xD5D8D8));
+    if (missing) draw_text_in(x + 5, y + h / 2 + 4, w - 10, .6f, GREY, games[game].title);
+}
+
+static void draw_home(int error) {
+    Section *s = &sections[current];
+
+    gfx_begin(WHITE);
+
+    float tab_x = SHELF_X;
+    for (int i = 0; i < 2; i++)
+        tab_x = draw_text(tab_x, 25, .85f, i == current ? INK : RGB(0x9A9DA1), ALIGN_LEFT,
+                          sections[i].name) + 16;
+    draw_status();
+
+    for (int i = 0; i < s->count; i++) {
+        float d = i - s->at;
+        float big = clamp(1 - fabsf(d), 0, 1);
+        float x = d < 0 ? SHELF_X + d * (SMALL_W + GAP)
+                        : SHELF_X + clamp(d, 0, 1) * (ICON_W + GAP) +
+                          clamp(d - 1, 0, MAX_GAMES) * (SMALL_W + GAP);
+        int w = (int)(SMALL_W + (ICON_W - SMALL_W) * big + .5f);
+        int h = (int)(SMALL_H + (ICON_H - SMALL_H) * big + .5f);
+        if (x + w <= 0) continue;
+        if (x >= SCREEN_W) break;
+        draw_game(s->first + i, (int)floorf(x + .5f), SHELF_Y + (ICON_H - h) / 2, w, h);
+    }
+
+    if (s->count) {
+        const Game *g = &games[s->first + s->selected];
+        draw_text_sliding(SHELF_X, 142, 312, 1.1f, INK, g->title);
+        if (error) {
+            char text[48];
+            snprintf(text, sizeof(text), "Could not start. Error %08X", error);
+            draw_text(SHELF_X, 158, .65f, RED, ALIGN_LEFT, text);
         } else {
-            pspDebugScreenPrintf("%-60s\n", i == 0 ? "  No games in ms0:/ISO or ms0:/PSP/GAME" : "");
+            draw_text(SHELF_X, 158, .65f, GREY, ALIGN_LEFT, game_kind_name(g->kind));
         }
+    } else {
+        draw_text(SHELF_X, 90, .8f, GREY, ALIGN_LEFT,
+                  current ? "No apps in PSP/GAME" : "No games in the ISO or PSP/GAME folders");
     }
-    pspDebugScreenSetTextColor(WHITE);
-    pspDebugScreenPrintf("\n  X Start   SQUARE Details   L/R Page   START Exit\n");
-    if (error) {
-        pspDebugScreenSetTextColor(RED);
-        pspDebugScreenPrintf("  Could not start it. Error %08X\n", error);
-    }
+    draw_image(&sign, 358, 126);
+
+    /* The car drives along as the list scrolls. */
+    float along = s->count > 1 ? clamp(s->at / (s->count - 1), 0, 1) * CAR_TRAVEL : 0;
+    int x = CAR_START + (int)(along + .5f);
+    draw_image(&road, 0, ROAD_Y);
+    draw_image(&car, x, CAR_Y);
+    draw_rotated(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, along / WHEEL_R);
+    draw_rotated(&wheel, x + 1025 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, along / WHEEL_R);
+
+    gfx_end();
 }
 
-static void draw_details(const Game *g, int error) {
-    static char text[1024], line[1024];
+static void draw_details(const Game *g, const char *text, int error) {
+    char line[256];
+    float y = 62;
 
-    game_describe(g, text, sizeof(text));
-    pspDebugScreenClear();
-    pspDebugScreenSetTextColor(YELLOW);
-    ascii(line, sizeof(line), g->title);
-    pspDebugScreenPrintf("\n  %s\n\n", line);
-    pspDebugScreenSetTextColor(WHITE);
-    for (char *row = strtok(text, "\n"); row; row = strtok(NULL, "\n")) {
-        ascii(line, sizeof(line), row);
-        pspDebugScreenPrintf("  %s\n", line);
+    gfx_begin(WHITE);
+    draw_text_sliding(SHELF_X, 32, 416, 1.0f, INK, g->title);
+    while (*text) {
+        int n = strcspn(text, "\n");
+        snprintf(line, sizeof(line), "%.*s", n, text);
+        draw_text(SHELF_X, y, .65f, GREY, ALIGN_LEFT, line);
+        text += n + (text[n] == '\n');
+        y += 18;
     }
-    pspDebugScreenPrintf("\n\n  X Start   TRIANGLE Start with EBOOT.BIN   O Back\n");
     if (error) {
-        pspDebugScreenSetTextColor(RED);
-        pspDebugScreenPrintf("\n  Could not start it. Error %08X\n", error);
+        snprintf(line, sizeof(line), "Could not start. Error %08X", error);
+        draw_text(SHELF_X, 232, .7f, RED, ALIGN_LEFT, line);
     }
+    draw_text(SHELF_X, 256, .7f, INK, ALIGN_LEFT,
+              "X  Start      Triangle  Start with EBOOT.BIN      O  Back");
+    gfx_end();
+}
+
+static int start_game(const Game *g, int use_eboot) {
+    icons_stop();
+    int error = game_launch(g, use_eboot);
+    icons_start();
+    return error;
 }
 
 int main(int argc, char *argv[]) {
-    int selected = 0, error = 0, redraw = 1, held = 0, details = 0;
+    static char details[1024];
+    int error = 0, held = 0, in_details = 0;
     unsigned before = PSP_CTRL_CROSS;   /* ignore the press that opened the app */
 
     SceUID t = sceKernelCreateThread("callbacks", callback_thread, 0x11, 0xFA0, 0, 0);
     if (t >= 0) sceKernelStartThread(t, 0, 0);
 
-    pspDebugScreenInit();
-    pspDebugScreenPrintf("\n  Looking for games...\n");
+    gfx_init();
+    image_load(&car, "assets/car.png");
+    image_load(&wheel, "assets/wheel.png");
+    image_load(&road, "assets/road.png");
+    image_load(&sign, "assets/sign.png");
+    image_load(&cup, "assets/cup.png");
+    for (int i = 0; i < 2; i++) {
+        gfx_begin(WHITE);
+        draw_image(&road, 0, ROAD_Y);
+        draw_image(&sign, 358, 126);
+        draw_text(SHELF_X, 90, .8f, GREY, ALIGN_LEFT, "Looking for games");
+        gfx_end();
+    }
+
     games_scan(argc > 0 ? argv[0] : NULL);
-    pspDebugScreenClear();
+    while (sections[0].count < game_count && games[sections[0].count].kind != GAME_HOMEBREW)
+        sections[0].count++;
+    sections[1].first = sections[0].count;
+    sections[1].count = game_count - sections[0].count;
+    if (!sections[0].count && sections[1].count) current = 1;
+    icons_focus(sections[current].first);
+    icons_start();
 
     while (running) {
         SceCtrlData pad;
-        sceCtrlReadBufferPositive(&pad, 1);
-        unsigned now = pad.Buttons;
-        unsigned pressed = now & ~before;
+        sceCtrlPeekBufferPositive(&pad, 1);
+        unsigned now = pad.Buttons, pressed = now & ~before;
         held = now && now == before ? held + 1 : 0;
-        if (held > 20 && held % 4 == 0) pressed |= now & (PSP_CTRL_UP | PSP_CTRL_DOWN);
         before = now;
 
-        if (details) {
-            int back = pressed & PSP_CTRL_CIRCLE;
-            if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE)) {
-                error = game_launch(&games[selected], pressed & PSP_CTRL_TRIANGLE);
-                draw_details(&games[selected], error);
-            }
-            if (back) {
-                details = error = 0;
-                redraw = 1;
-                pspDebugScreenClear();
-                draw(selected, error);
-            }
-            sceDisplayWaitVblankStart();
-            continue;
-        }
-        if ((pressed & PSP_CTRL_SQUARE) && game_count) {
-            details = 1;
-            error = 0;
-            draw_details(&games[selected], error);
+        Section *s = &sections[current];
+        Game *g = s->count ? &games[s->first + s->selected] : NULL;
+
+        if (in_details) {
+            if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE))
+                error = start_game(g, pressed & PSP_CTRL_TRIANGLE);
+            if (pressed & PSP_CTRL_CIRCLE) in_details = error = 0;
+            draw_details(g, details, error);
             continue;
         }
 
-        int next = selected;
-        if (pressed & PSP_CTRL_UP) next--;
-        if (pressed & PSP_CTRL_DOWN) next++;
-        if (pressed & PSP_CTRL_LTRIGGER) next -= ROWS;
-        if (pressed & PSP_CTRL_RTRIGGER) next += ROWS;
-        if (next >= game_count) next = game_count - 1;
+        /* Holding a direction repeats, and speeds up after a while. */
+        unsigned move = pressed;
+        if (held > 18 && held % (held > 90 ? 3 : 7) == 0) move |= now;
+        int next = s->selected;
+        if (move & PSP_CTRL_LEFT) next--;
+        if (move & PSP_CTRL_RIGHT) next++;
+        if (next >= s->count) next = s->count - 1;
         if (next < 0) next = 0;
-        if (next != selected) {
-            selected = next;
-            redraw = 1;
+        if (next != s->selected) {
+            s->selected = next;
+            error = 0;
         }
-        if ((pressed & PSP_CTRL_CROSS) && game_count) {
-            error = game_launch(&games[selected], 0);
-            redraw = 1;
+        if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
+            current = !current;
+            error = 0;
+            s = &sections[current];
         }
-        if (pressed & PSP_CTRL_START) break;
+        icons_focus(s->first + s->selected);
 
-        if (redraw) draw(selected, error);
-        redraw = 0;
-        sceDisplayWaitVblankStart();
+        if ((pressed & PSP_CTRL_CROSS) && g && s == &sections[current]) error = start_game(g, 0);
+        if ((pressed & PSP_CTRL_SQUARE) && s->count) {
+            game_describe(&games[s->first + s->selected], details, sizeof(details));
+            in_details = 1;
+            error = 0;
+            continue;
+        }
+
+        s->at += (s->selected - s->at) * .18f;
+        if (fabsf(s->selected - s->at) < .002f) s->at = s->selected;
+        draw_home(error);
     }
+
+    icons_stop();
+    gfx_shutdown();
     sceKernelExitGame();
     return 0;
 }

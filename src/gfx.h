@@ -1,0 +1,41 @@
+#ifndef GFX_H
+#define GFX_H
+
+#include <psptypes.h>
+
+#define SCREEN_W 480
+#define SCREEN_H 272
+#define RGB(hex) (0xFF000000 | (((hex) & 0xFF) << 16) | ((hex) & 0xFF00) | (((hex) >> 16) & 0xFF))
+
+typedef struct {
+    int w, h;
+    int tex_w, tex_h;   /* powers of two */
+    int stride;
+    u32 *pixels;        /* RGBA, 16-byte aligned */
+} Image;
+
+void gfx_init(void);
+void gfx_begin(u32 background);
+void gfx_end(void);     /* shows the frame, once per screen refresh */
+void gfx_shutdown(void);
+
+/* Sets up an image over a pixel buffer that holds stride * h pixels. */
+void image_wrap(Image *img, u32 *pixels, int w, int h);
+int image_stride(int w);
+int image_load(Image *img, const char *path);
+
+void draw_rect(int x, int y, int w, int h, u32 color);
+void draw_quad(const float xy[8], u32 color);
+void draw_image(const Image *img, int x, int y);
+void draw_scaled(const Image *img, int x, int y, int w, int h);
+void draw_rotated(const Image *img, float cx, float cy, float size, float angle);
+
+enum { ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
+/* y is the line the letters stand on; size 1.0 is about 16 pixels tall. */
+float draw_text(float x, float y, float size, u32 color, int align, const char *utf8);
+/* Same, but cut off at width. */
+void draw_text_in(float x, float y, float width, float size, u32 color, const char *utf8);
+/* Same, but text wider than width slides back and forth. Use once per frame. */
+void draw_text_sliding(float x, float y, float width, float size, u32 color, const char *utf8);
+
+#endif
