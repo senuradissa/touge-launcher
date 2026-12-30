@@ -18,6 +18,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
+#define VERSION "0.5"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -96,12 +97,21 @@ static void draw_message(const char *title, const char *line1, const char *line2
     gfx_end();
 }
 
-static void usb_screen(const char *self) {
+/* Size and time of a file, to notice when it is replaced. */
+static void file_stamp(const char *path, SceIoStat *out) {
+    memset(out, 0, sizeof(*out));
+    sceIoGetstat(path, out);
+}
+
+/* program is the file this launcher was started from. */
+static void usb_screen(const char *self, const char *program) {
     unsigned before = ~0u;
+    SceIoStat old, new;
 
     /* The computer owns the Memory Stick now, so nothing here may use it. */
     stop_loading();
     downhill_wait();
+    file_stamp(program, &old);
     int error = usb_start();
     if (error < 0) {
         char text[48];
@@ -117,6 +127,15 @@ static void usb_screen(const char *self) {
         usb_stop();
         if (running) draw_message("USB", "Looking for games", "", "");
         sceKernelDelayThread(500000);   /* let the Memory Stick settle */
+        file_stamp(program, &new);
+        if (running && new.st_size && (new.st_size != old.st_size ||
+                                       memcmp(&new.sce_st_mtime, &old.sce_st_mtime, sizeof(new.sce_st_mtime)))) {
+            /* The launcher was updated: start the new one. */
+            static Game launcher = { .kind = GAME_HOMEBREW };
+            draw_message("Updated", "Starting the new version", "", "");
+            snprintf(launcher.path, sizeof(launcher.path), "%s", program);
+            game_launch(&launcher, 0);
+        }
         find_games(self);
     }
     start_loading();
@@ -146,11 +165,12 @@ static void draw_with_panel(void) {
     draw_rect(255, 0, 1, SCREEN_H, theme->line);
 }
 
-enum { MENU_USB, MENU_SETTINGS, MENU_DETAILS, MENU_PSP, MENU_ITEMS };
+enum { MENU_USB, MENU_SETTINGS, MENU_DETAILS, MENU_SPEED, MENU_PSP, MENU_ITEMS };
 
 /* Returns the chosen item or -1. */
 static int menu(void) {
-    static const char *names[MENU_ITEMS] = { "Connect USB", "Settings", "Game details", "PSP menu" };
+    static const char *names[MENU_ITEMS] = { "Connect USB", "Settings", "Game details", "Show speed",
+                                               "PSP menu" };
     unsigned before = ~0u;
     int at = 0;
 
@@ -168,6 +188,7 @@ static int menu(void) {
                       names[i]);
         }
         draw_text(276, 256, .7f, theme->ink, ALIGN_LEFT, "X  Choose      O  Close");
+        draw_text(460, 25, .65f, theme->grey, ALIGN_RIGHT, "Version " VERSION);
         gfx_end();
     }
     return -1;
@@ -318,7 +339,8 @@ int main(int argc, char *argv[]) {
         if (pressed & PSP_CTRL_START) {
             Game *g = style()->game();
             int item = menu();
-            if (item == MENU_USB) usb_screen(self);
+            if (item == MENU_USB) usb_screen(self, argc > 0 ? argv[0] : self);
+            if (item == MENU_SPEED) gfx_toggle_speed();
             if (item == MENU_SETTINGS) settings_screen();
             if (item == MENU_DETAILS && g) details_screen(g);
             if (item == MENU_PSP) psp_menu_screen(starts_itself);

@@ -29,8 +29,8 @@ needs Microsoft Edge or Chrome.
 ## Start it with the PSP
 
 ARK-5 can open a launcher of your choice at power-on, and return to it when you
-quit a game. The build also makes `dist-default` for this. It needs the normal
-install as well.
+quit a game. The build also makes `dist-default` for this. It holds everything,
+so use it instead of `dist`, also for updates.
 
 1. Keep a copy of `PSP/SAVEDATA/ARK_01234/VBOOT.PBP` from the Memory Stick.
 2. Copy the `PSP` folder from `dist-default` to the Memory Stick.
@@ -43,8 +43,8 @@ To get the PSP menu back, hold Select while the PSP starts.
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games and apps, or between lists
 - X: start (X again skips the animation, O goes back)
-- L and R together: show the speed, as frames per second and milliseconds spent
-  by the program + the graphics chip
+- Start > Show speed, or L and R together: show frames per second, and the
+  milliseconds taken by the program + the graphics chip
 - Select: dark or light background
 - Start: menu (USB, settings, game details, the normal PSP menu)
 - Triangle (Shelf): open the library; Square there marks a favourite
