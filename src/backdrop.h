@@ -8,7 +8,7 @@ void backdrop_stop(void);
 void backdrop_forget(void);     /* the list of games is new; stop first */
 void backdrop_want(int game);
 
-/* Fills the screen. veil is how much the picture is toned down, 0 to 1. */
-void backdrop_draw(float veil);
+/* Draws the top h rows of it, toned down so text can go on top. */
+void backdrop_draw(int h);
 
 #endif

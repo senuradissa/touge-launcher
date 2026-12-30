@@ -93,7 +93,7 @@ static void draw_status(void) {
 static void draw(int error) {
     Section *s = &sections[current];
 
-    backdrop_draw(settings.background == NIGHT ? .62f : .8f);
+    backdrop_draw(ROAD_Y);
 
     float tab_x = SHELF_X;
     for (int i = 0; i < 2; i++)
@@ -133,7 +133,7 @@ static void draw(int error) {
     /* The car drives along as the list scrolls. */
     float along = s->count > 1 ? clamp(s->at / (s->count - 1), 0, 1) * CAR_TRAVEL : 0;
     int x = CAR_START + (int)(along + .5f);
-    draw_image(&road, 0, ROAD_Y);
+    draw_opaque(&road, 0, ROAD_Y, road.h);
     draw_rect(0, ROAD_Y - 1, SCREEN_W, 1, theme->line);
     draw_image(&car, x, CAR_Y);
     draw_sprite(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
@@ -141,7 +141,7 @@ static void draw(int error) {
 }
 
 static void draw_loading(void) {
-    draw_image(&road, 0, ROAD_Y);
+    draw_opaque(&road, 0, ROAD_Y, road.h);
     draw_tinted(&sign, 358, 126, theme->ink);
     draw_text(SHELF_X, 90, .8f, theme->grey, ALIGN_LEFT, "Looking for games");
 }

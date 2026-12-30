@@ -63,15 +63,48 @@ void gfx_shutdown(void) {
     sceGuTerm();
 }
 
+static int show_speed;
+static int slowest_code, slowest_chip;     /* since the last readout */
+static u32 frame_start;
+
+void gfx_toggle_speed(void) {
+    show_speed = !show_speed;
+}
+
+/* Frames per second, then the milliseconds spent by our code and by the graphics
+ * chip. Together they must stay under 16.7 for 60 frames per second. */
+static void draw_speed(void) {
+    static char text[48];
+    static u32 since;
+    static int frames;
+    u32 now = sceKernelGetSystemTimeLow();
+
+    frames++;
+    if (now - since > 500000) {
+        snprintf(text, sizeof(text), "%.0f fps  %.1f + %.1f ms", frames * 1000000.0f / (now - since),
+                 slowest_code / 1000.0f, slowest_chip / 1000.0f);
+        since = now;
+        frames = slowest_code = slowest_chip = 0;
+    }
+    draw_rect(0, 0, 170, 14, 0xFF000000);
+    draw_text(4, 11, .6f, 0xFFFFFFFF, ALIGN_LEFT, text);
+}
+
 void gfx_begin(u32 background) {
+    frame_start = sceKernelGetSystemTimeLow();
     sceGuStart(GU_DIRECT, list);
     sceGuClearColor(background);
     sceGuClear(GU_COLOR_BUFFER_BIT);
 }
 
 void gfx_end(void) {
+    if (show_speed) draw_speed();
     sceGuFinish();
+    int code = sceKernelGetSystemTimeLow() - frame_start;
     sceGuSync(0, 0);
+    int chip = sceKernelGetSystemTimeLow() - frame_start - code;
+    if (code > slowest_code) slowest_code = code;
+    if (chip > slowest_chip) slowest_chip = chip;
     sceDisplayWaitVblankStart();
     sceGuSwapBuffers();
 }
@@ -87,12 +120,40 @@ static int power_of_two(int n) {
 }
 
 void image_wrap(Image *img, u32 *pixels, int w, int h) {
+    memset(img, 0, sizeof(*img));
     img->w = w;
     img->h = h;
     img->tex_w = power_of_two(w);
     img->tex_h = power_of_two(h);
     img->stride = image_stride(w);
     img->pixels = pixels;
+}
+
+void image_swizzle(void *pixels, int row_bytes, int h) {
+    u32 *band = malloc(row_bytes * 8);
+    u32 bytes = row_bytes * h;
+
+    if (!band) return;
+    for (u8 *at = pixels; at < (u8 *)pixels + bytes; at += row_bytes * 8) {
+        u32 *out = (u32 *)at;
+        memcpy(band, at, row_bytes * 8);
+        for (int block = 0; block < row_bytes / 16; block++)
+            for (int row = 0; row < 8; row++, out += 4)
+                memcpy(out, (u8 *)band + row * row_bytes + block * 16, 16);
+    }
+    free(band);
+    sceKernelDcacheWritebackRange(pixels, bytes);
+}
+
+int image_in_vram(Image *img, int w, int h) {
+    static u32 used = 2 * FRAME_BYTES;     /* the two screens come first */
+    u32 bytes = w * ((h + 7) & ~7) * 2;
+
+    if (used + bytes > sceGeEdramGetSize()) return -1;
+    image_wrap(img, (u32 *)((u8 *)sceGeEdramGetAddr() + used), w, h);
+    img->is_16bit = img->is_swizzled = 1;
+    used += (bytes + 63) & ~63;
+    return 0;
 }
 
 int image_load(Image *img, const char *path) {
@@ -105,15 +166,17 @@ int image_load(Image *img, const char *path) {
     png.format = PNG_FORMAT_RGBA;
 
     int stride = image_stride(png.width);
-    u32 bytes = stride * png.height * 4;
+    int rows = (png.height + 7) & ~7;
+    u32 bytes = stride * rows * 4;
     u32 *pixels = memalign(64, (bytes + 63) & ~63);
     if (!pixels || !png_image_finish_read(&png, NULL, pixels, stride * 4, NULL)) {
         png_image_free(&png);
         free(pixels);
         return -1;
     }
-    sceKernelDcacheWritebackRange(pixels, bytes);
     image_wrap(img, pixels, png.width, png.height);
+    image_swizzle(pixels, stride * 4, rows);
+    img->is_swizzled = 1;
     return 0;
 }
 
@@ -151,7 +214,7 @@ static u32 see_through(float alpha) {
 
 static void use_image(const Image *img, int filter, u32 color) {
     sceGuEnable(GU_TEXTURE_2D);
-    sceGuTexMode(GU_PSM_8888, 0, 0, GU_FALSE);
+    sceGuTexMode(img->is_16bit ? GU_PSM_5650 : GU_PSM_8888, 0, 0, img->is_swizzled);
     sceGuTexImage(0, img->tex_w, img->tex_h, img->stride, img->pixels);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
     sceGuColor(color);
@@ -205,6 +268,14 @@ void draw_image(const Image *img, int x, int y) {
 
 void draw_tinted(const Image *img, int x, int y, u32 color) {
     draw_strips(img, x, y, img->w, img->h, color);
+}
+
+void draw_opaque(const Image *img, int x, int y, int h) {
+    sceGuDisable(GU_BLEND);
+    sceGuScissor(0, y, SCREEN_W, h);
+    draw_image(img, x, y);
+    sceGuScissor(0, 0, SCREEN_W, SCREEN_H);
+    sceGuEnable(GU_BLEND);
 }
 
 void draw_faded(const Image *img, int x, int y, float alpha) {

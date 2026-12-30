@@ -161,7 +161,7 @@ static void draw_error(float x, float y, int error) {
 static void draw_home(int error) {
     float x = LEFT;
 
-    backdrop_draw(settings.background == NIGHT ? .62f : .8f);
+    backdrop_draw(SCREEN_H);
     for (int i = 0; i < TABS; i++) {
         float end = draw_text(x, 23, .8f, theme->ink, ALIGN_LEFT, group_names[tabs[i]]);
         if (i == tab) draw_rect((int)x, 28, (int)(end - x), 2, theme->highlight);
@@ -279,7 +279,7 @@ static int launch(const Game *g) {
     for (int i = 0; i < 50; i++) {
         if (!running || (new_buttons(&before) & PSP_CTRL_CIRCLE)) return 0;
         gfx_begin(theme->paper);
-        backdrop_draw(settings.background == NIGHT ? .4f : .7f);
+        backdrop_draw(SCREEN_H);
         draw_text_sliding(LEFT, 124, 440, 1.5f, theme->ink, g->title);
         draw_text(LEFT, 146, .75f, theme->ink, ALIGN_LEFT, "Starting");
         draw_text(LEFT, 258, .7f, theme->ink, ALIGN_LEFT, "○  Back");

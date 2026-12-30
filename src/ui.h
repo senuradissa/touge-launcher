@@ -27,6 +27,7 @@ const char *highlight_name(int i);
 const char *text_name(int i);
 u32 highlight_colour(int i);
 u32 text_colour(int i);
+u32 background_paper(int background);
 
 /* One look of the launcher. */
 typedef struct {

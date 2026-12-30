@@ -82,6 +82,7 @@ static int loader(SceSize args, void *argp) {
         u32 size = 0;
         int ok = game_read_picture(&games[game], PICTURE_ICON, &png, &size) == 0 &&
                  image_decode(s->image.pixels, ICON_W, ICON_H, png, size) == 0;
+        if (ok) image_swizzle(s->image.pixels, ICON_W * 4, ICON_H);
         free(png);
         s->state = ok ? READY : MISSING;
     }
@@ -95,6 +96,7 @@ void icons_start(void) {
             u32 *pixels = memalign(64, ICON_W * ICON_H * 4);
             if (!pixels) return;
             image_wrap(&slots[i].image, pixels, ICON_W, ICON_H);
+            slots[i].image.is_swizzled = 1;
         }
     }
     /* A higher number means a lower priority than the main thread (32). */

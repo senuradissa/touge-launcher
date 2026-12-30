@@ -78,6 +78,8 @@ const char *text_name(int i) { return texts[i].name; }
 u32 highlight_colour(int i) { return highlights[i].colour; }
 u32 text_colour(int i) { return texts[i].colour[settings.background]; }
 
+u32 background_paper(int background) { return backgrounds[background].paper; }
+
 float clamp(float v, float low, float high) {
     return v < low ? low : v > high ? high : v;
 }

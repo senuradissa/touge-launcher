@@ -43,6 +43,8 @@ To get the PSP menu back, hold Select while the PSP starts.
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games and apps, or between lists
 - X: start (X again skips the animation, O goes back)
+- L and R together: show the speed, as frames per second and milliseconds spent
+  by the program + the graphics chip
 - Select: dark or light background
 - Start: menu (USB, settings, game details, the normal PSP menu)
 - Triangle (Shelf): open the library; Square there marks a favourite

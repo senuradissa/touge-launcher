@@ -19,6 +19,7 @@ PSP_HEAP_SIZE_KB(-1024);
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
 #define LEFT 32
+#define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
 static const Style *const styles[STYLES] = { &touge_style, &shelf_style };
 
@@ -312,6 +313,7 @@ int main(int argc, char *argv[]) {
         if (held > 18 && held % (held > 90 ? 3 : 7) == 0) move |= before;
 
         if (pressed) error = 0;
+        if ((before & SHOULDERS) == SHOULDERS && (last & SHOULDERS) != SHOULDERS) gfx_toggle_speed();
         if (pressed & PSP_CTRL_SELECT) next_background();
         if (pressed & PSP_CTRL_START) {
             Game *g = style()->game();
