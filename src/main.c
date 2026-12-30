@@ -3,7 +3,7 @@
 #include <pspdisplay.h>
 #include <pspkernel.h>
 #include <psppower.h>
-#include <stdio.h>
+#include <string.h>
 
 #include "games.h"
 #include "launch.h"
@@ -66,15 +66,35 @@ static void draw(int selected, int error) {
         }
     }
     pspDebugScreenSetTextColor(WHITE);
-    pspDebugScreenPrintf("\n  X Start   L/R Page   START Exit\n");
+    pspDebugScreenPrintf("\n  X Start   SQUARE Details   L/R Page   START Exit\n");
     if (error) {
         pspDebugScreenSetTextColor(RED);
         pspDebugScreenPrintf("  Could not start it. Error %08X\n", error);
     }
 }
 
+static void draw_details(const Game *g, int error) {
+    static char text[1024], line[1024];
+
+    game_describe(g, text, sizeof(text));
+    pspDebugScreenClear();
+    pspDebugScreenSetTextColor(YELLOW);
+    ascii(line, sizeof(line), g->title);
+    pspDebugScreenPrintf("\n  %s\n\n", line);
+    pspDebugScreenSetTextColor(WHITE);
+    for (char *row = strtok(text, "\n"); row; row = strtok(NULL, "\n")) {
+        ascii(line, sizeof(line), row);
+        pspDebugScreenPrintf("  %s\n", line);
+    }
+    pspDebugScreenPrintf("\n\n  X Start   TRIANGLE Start with EBOOT.BIN   O Back\n");
+    if (error) {
+        pspDebugScreenSetTextColor(RED);
+        pspDebugScreenPrintf("\n  Could not start it. Error %08X\n", error);
+    }
+}
+
 int main(int argc, char *argv[]) {
-    int selected = 0, error = 0, redraw = 1, held = 0;
+    int selected = 0, error = 0, redraw = 1, held = 0, details = 0;
     unsigned before = PSP_CTRL_CROSS;   /* ignore the press that opened the app */
 
     SceUID t = sceKernelCreateThread("callbacks", callback_thread, 0x11, 0xFA0, 0, 0);
@@ -94,6 +114,28 @@ int main(int argc, char *argv[]) {
         if (held > 20 && held % 4 == 0) pressed |= now & (PSP_CTRL_UP | PSP_CTRL_DOWN);
         before = now;
 
+        if (details) {
+            int back = pressed & PSP_CTRL_CIRCLE;
+            if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE)) {
+                error = game_launch(&games[selected], pressed & PSP_CTRL_TRIANGLE);
+                draw_details(&games[selected], error);
+            }
+            if (back) {
+                details = error = 0;
+                redraw = 1;
+                pspDebugScreenClear();
+                draw(selected, error);
+            }
+            sceDisplayWaitVblankStart();
+            continue;
+        }
+        if ((pressed & PSP_CTRL_SQUARE) && game_count) {
+            details = 1;
+            error = 0;
+            draw_details(&games[selected], error);
+            continue;
+        }
+
         int next = selected;
         if (pressed & PSP_CTRL_UP) next--;
         if (pressed & PSP_CTRL_DOWN) next++;
@@ -106,7 +148,7 @@ int main(int argc, char *argv[]) {
             redraw = 1;
         }
         if ((pressed & PSP_CTRL_CROSS) && game_count) {
-            error = game_launch(&games[selected]);
+            error = game_launch(&games[selected], 0);
             redraw = 1;
         }
         if (pressed & PSP_CTRL_START) break;
