@@ -89,14 +89,17 @@ static void draw_mountain(float t) {
     draw_sprite(&lights, now[0], now[1], lights.w * s, lights.h * s, now[2], alpha);
 }
 
+void downhill_wait(void) {
+    if (thread < 0) return;
+    sceKernelWaitThreadEnd(thread, NULL);
+    sceKernelDeleteThread(thread);
+    thread = -1;
+}
+
 int downhill_play(const char *title, volatile int *running) {
     unsigned before = ~0u;
 
-    if (thread >= 0) {
-        sceKernelWaitThreadEnd(thread, NULL);
-        sceKernelDeleteThread(thread);
-        thread = -1;
-    }
+    downhill_wait();
 
     /* Goes by the clock, so it lasts as long even if a frame is slow. */
     SceInt64 start = sceKernelGetSystemTimeWide();

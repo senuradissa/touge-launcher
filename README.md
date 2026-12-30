@@ -22,12 +22,25 @@ open Touge Launcher from Game > Memory Stick.
 The images in `assets` and `ICON0.PNG` are made by `python art/render.py`, which
 needs Microsoft Edge or Chrome.
 
+## Start it with the PSP
+
+ARK-5 can open a launcher of your choice at power-on, and return to it when you
+quit a game. The build also makes `dist-default` for this. It needs the normal
+install as well.
+
+1. Keep a copy of `PSP/SAVEDATA/ARK_01234/VBOOT.PBP` from the Memory Stick.
+2. Copy the `PSP` folder from `dist-default` to the Memory Stick.
+3. In the PSP menu, turn on Autoboot Launcher in ARK's settings.
+
+To get the PSP menu back, hold Select while the PSP starts.
+
 ## Controls
 
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games and apps
 - X: start (X again skips the animation, O goes back)
 - Select: night or panda colours (remembered in `settings.txt`)
+- Start: menu (USB, colours, the normal PSP menu)
 - Square: details about how the game starts
 
 ## Plan

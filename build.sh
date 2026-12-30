@@ -9,4 +9,8 @@ cmake --build build
 mkdir -p dist/PSP/GAME/TougeLauncher
 cp build/EBOOT.PBP dist/PSP/GAME/TougeLauncher/
 cp -r assets dist/PSP/GAME/TougeLauncher/
+# The same program under the name ARK starts at power-on. Kept apart from the
+# normal install, because copying it replaces ARK's own menu.
+mkdir -p dist-default/PSP/SAVEDATA/ARK_01234
+cp build/EBOOT.PBP dist-default/PSP/SAVEDATA/ARK_01234/VBOOT.PBP
 echo "Done: dist/PSP/GAME/TougeLauncher/EBOOT.PBP"

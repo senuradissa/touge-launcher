@@ -130,6 +130,10 @@ void icons_stop(void) {
     thread = -1;
 }
 
+void icons_forget(void) {
+    for (int i = 0; i < SLOTS; i++) slots[i].state = EMPTY;
+}
+
 void icons_focus(int game) {
     focus = game;
 }

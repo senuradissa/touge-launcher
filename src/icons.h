@@ -10,6 +10,9 @@
 void icons_start(void);
 void icons_stop(void);
 
+/* Drops every icon, for when the list of games changes. Stop first. */
+void icons_forget(void);
+
 /* Says which game is selected; its neighbours load first. */
 void icons_focus(int game);
 

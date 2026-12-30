@@ -4,6 +4,8 @@
 #include <psppower.h>
 #include <psprtc.h>
 #include <stdio.h>
+#include <systemctrl.h>
+#include <unistd.h>
 #include <string.h>
 
 #include "downhill.h"
@@ -11,22 +13,24 @@
 #include "gfx.h"
 #include "icons.h"
 #include "launch.h"
+#include "usb.h"
 
 PSP_MODULE_INFO("TougeLauncher", 0, 0, 3);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);
 
+#define HOME "ms0:/PSP/GAME/TougeLauncher"
 #define SETTINGS "settings.txt"
 
 typedef struct {
-    const char *name;
+    const char *name, *label;
     u32 paper, ink, grey, faint, tile, line, red, water;
 } Theme;
 
 static const Theme themes[] = {
-    { "night", RGB(0x101418), RGB(0xE6E7E3), RGB(0x9BA1A8), RGB(0x646B73), RGB(0x262D34),
+    { "night", "Night", RGB(0x101418), RGB(0xE6E7E3), RGB(0x9BA1A8), RGB(0x646B73), RGB(0x262D34),
       RGB(0x59626B), RGB(0xFF6A60), RGB(0x69B7E0) },
-    { "panda", RGB(0xF4F4F0), RGB(0x111111), RGB(0x62656A), RGB(0x8A8D92), RGB(0xD5D8D8),
+    { "panda", "Panda", RGB(0xF4F4F0), RGB(0x111111), RGB(0x62656A), RGB(0x8A8D92), RGB(0xD5D8D8),
       RGB(0x111111), RGB(0xD3201F), RGB(0x69B7E0) },
 };
 #define THEMES (int)(sizeof(themes) / sizeof(themes[0]))
@@ -123,7 +127,8 @@ static void draw_game(int game, int x, int y, int w, int h) {
     if (missing) draw_text_in(x + 5, y + h / 2 + 4, w - 10, .6f, theme->grey, games[game].title);
 }
 
-static void draw_home(int error) {
+/* Draws the home screen but leaves the frame open, for a panel on top. */
+static void begin_home(int error) {
     Section *s = &sections[current];
 
     gfx_begin(theme->paper);
@@ -171,7 +176,10 @@ static void draw_home(int error) {
     draw_image(&car, x, CAR_Y);
     draw_sprite(&wheel, x + 275 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
     draw_sprite(&wheel, x + 1025 * 165 / 1280.0f, CAR_Y + 332 * 165 / 1280.0f, 16, 16, along / WHEEL_R, 1);
+}
 
+static void draw_home(int error) {
+    begin_home(error);
     gfx_end();
 }
 
@@ -197,6 +205,113 @@ static void draw_details(const Game *g, const char *text, int error) {
     gfx_end();
 }
 
+/* Fills the list and splits it into games and apps. */
+static void find_games(const char *self) {
+    games_scan(self);
+    sections[0].count = 0;
+    while (sections[0].count < game_count && games[sections[0].count].kind != GAME_HOMEBREW)
+        sections[0].count++;
+    sections[1].first = sections[0].count;
+    sections[1].count = game_count - sections[0].count;
+    for (int i = 0; i < 2; i++) sections[i].selected = sections[i].at = 0;
+    current = !sections[0].count && sections[1].count;
+    icons_focus(sections[current].first);
+}
+
+static void draw_message(const char *title, const char *line1, const char *line2, const char *keys) {
+    gfx_begin(theme->paper);
+    draw_status();
+    draw_text(SHELF_X, 100, 1.1f, theme->ink, ALIGN_LEFT, title);
+    draw_text(SHELF_X, 128, .75f, theme->grey, ALIGN_LEFT, line1);
+    draw_text(SHELF_X, 148, .75f, theme->grey, ALIGN_LEFT, line2);
+    draw_text(SHELF_X, 256, .7f, theme->ink, ALIGN_LEFT, keys);
+    gfx_end();
+}
+
+/* Buttons newly pressed since the last call. */
+static unsigned new_buttons(unsigned *before) {
+    SceCtrlData pad;
+    sceCtrlPeekBufferPositive(&pad, 1);
+    unsigned pressed = pad.Buttons & ~*before;
+    *before = pad.Buttons;
+    return pressed;
+}
+
+static void usb_screen(const char *self) {
+    unsigned before = ~0u;
+
+    /* The computer owns the Memory Stick now, so nothing here may use it. */
+    icons_stop();
+    downhill_wait();
+    int error = usb_start();
+    if (error < 0) {
+        char text[48];
+        snprintf(text, sizeof(text), "Error %08X", error);
+        while (running && !(new_buttons(&before) & PSP_CTRL_CIRCLE))
+            draw_message("USB did not start", text, "", "O  Back");
+    } else {
+        while (running && !(new_buttons(&before) & PSP_CTRL_CIRCLE))
+            draw_message("USB", usb_in_use() ? "Connected to the computer."
+                                : usb_cable_connected() ? "Cable found. Waiting for the computer."
+                                : "Connect the USB cable.",
+                         "Eject the PSP on the computer before you go back.", "O  Back");
+        usb_stop();
+        if (running) draw_message("USB", "Looking for games", "", "");
+        sceKernelDelayThread(500000);   /* let the Memory Stick settle */
+        icons_forget();
+        find_games(self);
+    }
+    icons_start();
+}
+
+/* With ARK set to start this launcher by itself, leaving would only bring it
+ * back. ARK skips that setting while Select is held, so ask for it. */
+static void psp_menu_screen(int starts_itself) {
+    unsigned before = ~0u;
+    int held = 0;
+
+    while (running && held < 45) {
+        if (new_buttons(&before) & PSP_CTRL_CIRCLE) return;
+        held = !starts_itself ? 45 : before & PSP_CTRL_SELECT ? held + 1 : 0;
+        draw_message("PSP menu", "Hold SELECT now, and keep holding it",
+                     "until the PSP menu appears.", "O  Back");
+    }
+    icons_stop();
+    sctrlKernelExitVSH(NULL);
+}
+
+enum { MENU_USB, MENU_COLOURS, MENU_PSP, MENU_ITEMS };
+
+/* The panel on the right, over the home screen. Returns the chosen item or -1. */
+static int menu(void) {
+    unsigned before = ~0u;
+    int at = 0;
+
+    while (running) {
+        unsigned pressed = new_buttons(&before);
+        if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) return -1;
+        if (pressed & PSP_CTRL_UP) at = (at + MENU_ITEMS - 1) % MENU_ITEMS;
+        if (pressed & PSP_CTRL_DOWN) at = (at + 1) % MENU_ITEMS;
+        if (pressed & PSP_CTRL_CROSS) {
+            if (at != MENU_COLOURS) return at;
+            next_theme();
+        }
+
+        const char *names[MENU_ITEMS] = { "Connect USB", "Colours", "PSP menu" };
+        begin_home(0);
+        draw_rect(256, 0, 224, SCREEN_H, theme->paper);
+        draw_rect(255, 0, 1, SCREEN_H, theme->line);
+        for (int i = 0; i < MENU_ITEMS; i++) {
+            if (i == at) draw_rect(256, 40 + i * 36, 224, 36, theme->tile);
+            draw_text(276, 64 + i * 36, .85f, theme->ink, ALIGN_LEFT, names[i]);
+        }
+        draw_text(460, 64 + MENU_COLOURS * 36, .85f, theme->grey, ALIGN_RIGHT, theme->label);
+        draw_text(276, 256, .7f, theme->ink, ALIGN_LEFT, "X  Choose      O  Close");
+        gfx_end();
+    }
+    return -1;
+}
+
 static int start_game(const Game *g, int use_eboot) {
     if (!downhill_play(g->title, &running)) return 0;
     icons_stop();
@@ -213,6 +328,15 @@ int main(int argc, char *argv[]) {
     SceUID t = sceKernelCreateThread("callbacks", callback_thread, 0x11, 0xFA0, 0, 0);
     if (t >= 0) sceKernelStartThread(t, 0, 0);
 
+    /* ARK can start a copy of this program from its own folder. The pictures and
+     * settings stay in ours. */
+    const char *self = argc > 0 ? argv[0] : "";
+    int starts_itself = strstr(self, "VBOOT.PBP") != NULL;
+    if (starts_itself) {
+        chdir(HOME);
+        self = HOME "/EBOOT.PBP";
+    }
+
     gfx_init();
     load_settings();
     image_load(&car, "assets/car.png");
@@ -228,13 +352,7 @@ int main(int argc, char *argv[]) {
         gfx_end();
     }
 
-    games_scan(argc > 0 ? argv[0] : NULL);
-    while (sections[0].count < game_count && games[sections[0].count].kind != GAME_HOMEBREW)
-        sections[0].count++;
-    sections[1].first = sections[0].count;
-    sections[1].count = game_count - sections[0].count;
-    if (!sections[0].count && sections[1].count) current = 1;
-    icons_focus(sections[current].first);
+    find_games(self);
     icons_start();
     downhill_load(&wheel);
 
@@ -249,6 +367,14 @@ int main(int argc, char *argv[]) {
         Game *g = s->count ? &games[s->first + s->selected] : NULL;
 
         if (pressed & PSP_CTRL_SELECT) next_theme();
+        if ((pressed & PSP_CTRL_START) && !in_details) {
+            int item = menu();
+            if (item == MENU_USB) usb_screen(self);
+            if (item == MENU_PSP) psp_menu_screen(starts_itself);
+            before = ~0u;
+            error = 0;
+            continue;
+        }
 
         if (in_details) {
             if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE))
