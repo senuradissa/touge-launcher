@@ -5,6 +5,9 @@
  * A TV wants bursts of 36 to 38 thousand flashes a second. The byte 0x55 has a 0
  * in every second bit, so at twice that many bits a second it makes just that.
  *
+ * Result: signal 1 works on a real Toshiba TV, but only from right next to it, and
+ * no strength reaches further. The port is too weak, so this stayed a test.
+ *
  * The codes come from IRDB (github.com/probonopd/irdb) and Flipper-IRDB. How to
  * tune the port was learned from BeamPSP (github.com/NarcisUntaru/BeamPSP). */
 #include <kubridge.h>

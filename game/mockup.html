@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Touge time attack: mock-up</title>
+<style>
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 14px; background: #101418; color: #e6e7e3;
+       font: 16px/1.5 Bahnschrift, "Segoe UI", system-ui, sans-serif; padding: 16px; box-sizing: border-box; }
+canvas { width: min(960px, calc(100vw - 32px)); aspect-ratio: 480 / 272; image-rendering: pixelated; display: block; border-radius: 4px; }
+p { margin: 0; color: #9ba1a8; } b { color: #e6e7e3; font-weight: 600; }
+</style>
+<canvas id="c" width="480" height="272"></canvas>
+<p><b>Left / Right</b> steer &nbsp; <b>Up</b> or <b>X</b> throttle &nbsp; <b>Down</b> or <b>Z</b> brake &nbsp; <b>Space</b> with a direction: drift &nbsp; <b>R</b> restart</p>
+<script>
+"use strict";
+const W = 480, H = 272, g = document.getElementById("c").getContext("2d");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t;
+
+/* ---------- The road: pieces of 4 metres, each with a bend and a height ---------- */
+const STEP = 4, HALF = 4.2;             // metres; HALF is half the road's width
+const bend = [], height = [];
+function road(length, curve, slope) {   // eases in and out
+  const n = Math.round(length / STEP);
+  for (let i = 0; i < n; i++) {
+    const ease = Math.min(1, (i + 1) / (n * .25), (n - i) / (n * .25));
+    bend.push(curve * ease);
+    height.push((height.at(-1) ?? 0) + slope * STEP);
+  }
+}
+// length, bend (1 / radius in metres, right is positive), slope
+[[160, 0, -.03], [110, .012, -.05], [60, 0, -.05], [120, -.017, -.06], [90, 0, -.04], [90, .03, -.05], [50, 0, -.05],
+ [95, -.032, -.06], [110, 0, -.07], [170, .011, -.05], [70, -.02, -.04], [70, .022, -.04], [70, -.024, -.04], [120, 0, -.06],
+ [100, .034, -.05], [60, 0, -.03], [100, -.034, -.05], [60, 0, -.05], [100, .034, -.05], [180, -.009, -.06], [140, 0, -.04]
+].forEach(p => road(...p));
+const FINISH = bend.length * STEP;
+road(400, 0, -.02);
+
+/* ---------- Driving ---------- */
+const FEEL = { top: 46, power: 9, brake: 17, grip: 9.5, driftGrip: 16.5, driftDrag: 2.6, steer: 3.4, rail: .4, scrape: 2.2, spill: .76 };
+let s, best = null;
+function restart() {
+  s = { z: 0, x: 0, v: 0, side: 0, slide: 0, drifting: 0, steer: 0, water: 1, slosh: 0, sloshV: 0, push: 0, heading: 0,
+        time: 0, wait: 3, done: false, hits: 0, trail: [], smoke: [], shake: 0, stunned: 0 };
+}
+/* side is how fast the car moves across the road; slide is the drift angle. */
+function step(dt, key) {
+  if (s.wait > 0) { s.wait -= dt; return; }
+  const curve = bend[Math.floor(s.z / STEP)] ?? 0;
+  if (!s.done) s.time += dt;
+  else key = { brake: true };
+  const want = (key.right ? 1 : 0) - (key.left ? 1 : 0);
+  s.steer += clamp(want - s.steer, -FEEL.steer * 2 * dt, FEEL.steer * 2 * dt);
+
+  if (!s.drifting && key.drift && want && s.v > 13) s.drifting = want;
+  if (s.drifting && (s.v < 9 || (want !== s.drifting && !key.drift && Math.abs(s.slide) < .16))) s.drifting = 0;
+
+  // What the tyres can do decides how hard the car turns.
+  const grip = s.drifting ? FEEL.driftGrip : FEEL.grip;
+  const turn = s.drifting ? s.drifting * grip * (want === s.drifting ? 1 : want ? .25 : .62)
+                          : s.steer * Math.min(grip, 2 + s.v * .55);
+  const outwards = s.v * s.v * curve;
+  s.push = turn;
+  s.side += (turn - outwards) * dt;
+  // The front wheels follow the road by themselves when the driver lets go.
+  const settle = s.drifting ? .5 : want ? 1.2 : 4.5;
+  if (!s.drifting && !want) s.side += clamp(outwards, -grip * .4, grip * .4) * dt;
+  s.side -= s.side * settle * dt;
+  s.x += s.side * dt;
+  const angle = s.drifting ? s.drifting * (want === s.drifting ? .62 : want ? .1 : .4) : s.steer * .1;
+  s.slide += (angle - s.slide) * (s.drifting ? 4.2 : 6.5) * dt;
+
+  let push = key.gas && s.stunned <= 0 ? FEEL.power * (1 - (s.v / FEEL.top) ** 2) : -1.2;
+  if (key.brake) push = -FEEL.brake;
+  if (s.drifting) push -= FEEL.driftDrag * (1 + Math.abs(s.slide));
+  s.v = Math.max(0, s.v + push * dt);
+  s.z += s.v * dt;
+  s.heading += s.v * curve * dt;
+
+  const edge = HALF - .75;
+  if (Math.abs(s.x) > edge) {               // the guard rail
+    const hard = Math.abs(s.side);
+    s.x = Math.sign(s.x) * edge;
+    s.side *= -.25;
+    s.v *= hard > 1.2 ? FEEL.rail : 1 - FEEL.scrape * dt;
+    if (hard > 1.2) { s.hits++; s.shake = .3; s.stunned = 1.6; s.water = Math.max(0, s.water - .06); s.sloshV += Math.sign(s.x) * 7; s.drifting = 0; }
+  }
+  s.shake = Math.max(0, s.shake - dt);
+  s.stunned -= dt;
+
+  // The water leans with the push of the corner. Sudden changes make it spill.
+  s.sloshV += ((-turn * .043 - push * .008 - s.slosh) * 60 - s.sloshV * 5) * dt;
+  s.slosh += s.sloshV * dt;
+  if (Math.abs(s.slosh) > FEEL.spill) s.water = Math.max(0, s.water - (Math.abs(s.slosh) - FEEL.spill) * 1.6 * dt);
+
+  if (!s.done) s.trail[Math.floor(s.z / STEP)] ??= [s.time, s.x, s.slide];
+  if (s.drifting && s.v > 9) s.smoke.push({ x: s.x - s.drifting * .9 + (Math.random() - .5), z: s.z, life: 1, r: .3 });
+  s.smoke = s.smoke.filter(p => (p.life -= dt * 1.7) > 0);
+  for (const p of s.smoke) p.r += dt * 1.6;
+  if (!s.done && s.z >= FINISH) {
+    s.done = true;
+    s.gain = best ? s.time - best.time : null;
+    if (!best || s.time < best.time) best = { time: s.time, trail: s.trail };
+  }
+}
+
+/* ---------- Drawing the world ---------- */
+const FOCUS = 300, EYE = 2.35, BACK = 6.8;      // the camera, in pixels and metres
+const SKY = [13, 19, 29];
+const shade = (c, light) => `rgb(${c.map((v, i) => Math.round(mix(SKY[i], v, light))).join()})`;
+function poly(colour, ...p) {
+  g.fillStyle = colour;
+  g.beginPath();
+  for (let i = 0; i < p.length; i += 2) i ? g.lineTo(p[i], p[i + 1]) : g.moveTo(p[i], p[i + 1]);
+  g.fill();
+}
+const noise = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+
+function mountains(base, tall, speed, colour) {
+  g.fillStyle = colour;
+  g.beginPath();
+  g.moveTo(0, H);
+  for (let x = 0; x <= W; x += 4) {
+    const a = (x + s.heading * speed) / 70;
+    g.lineTo(x, base - tall * (.55 + .3 * Math.sin(a) + .2 * Math.sin(a * 2.3 + 1) + .08 * Math.sin(a * 6.1)));
+  }
+  g.lineTo(W, H);
+  g.fill();
+}
+
+function tree(x, y, size, light, seed) {
+  const tall = size * (5 + 3 * noise(seed)), wide = tall * .24;
+  for (let i = 0; i < 3; i++) {
+    const top = y - tall * (1 - i * .24), low = y - tall * (.52 - i * .22);
+    poly(shade([34 - i * 4, 62 - i * 6, 52 - i * 5], light), x, top, x + wide * (.55 + i * .24), low, x - wide * (.55 + i * .24), low);
+  }
+}
+
+function world() {
+  const sky = g.createLinearGradient(0, 0, 0, 130);
+  sky.addColorStop(0, "#080c13");
+  sky.addColorStop(1, "#1d2c40");
+  g.fillStyle = sky;
+  g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 60; i++) {
+    const x = ((noise(i) * 900 - s.heading * 60) % 900 + 900) % 900;
+    g.fillStyle = `rgba(210,222,240,${.25 + noise(i + 90) * .5})`;
+    g.fillRect(x | 0, noise(i + 40) * 90 | 0, 1, 1);
+  }
+  mountains(122, 58, 120, "#141e2c");
+  mountains(128, 34, 200, "#0f1722");
+
+  const camera = Math.max(0, s.z - BACK), first = Math.floor(camera / STEP), part = camera / STEP - first;
+  const here = mix(height[first], height[first + 1], part), ahead = height[Math.min(first + 12, height.length - 1)];
+  const slope = (ahead - here) / (12 * STEP), eyeX = s.x * .72;
+  const rows = [];
+  let x = 0, dx = -bend[first] * STEP * STEP * part;
+  for (let i = 0; i < 62 && first + i + 1 < height.length; i++) {
+    const n = first + i, z = Math.max(.9, (i - part) * STEP);
+    const y = height[n] - here - slope * z;
+    rows.push({ n, z, k: FOCUS / z, x, y: 118 + (EYE - y) * FOCUS / z });
+    dx += bend[n] * STEP * STEP;
+    x += dx;
+  }
+  const at = (r, m, up = 0) => [W / 2 + (r.x + m - eyeX) * r.k, r.y - up * r.k];
+
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const a = rows[i], b = rows[i + 1], n = a.n;
+    const light = clamp(1.12 - a.z / 105, .07, 1), dim = light * .6;
+    const strip = (m1, m2, c, l = light) => poly(shade(c, l), ...at(a, m1), ...at(a, m2), ...at(b, m2), ...at(b, m1));
+    const wall = (m, u1, u2, c, l = light) => poly(shade(c, l), ...at(a, m, u1), ...at(a, m, u2), ...at(b, m, u2), ...at(b, m, u1));
+    const hill = Math.sin(n / 23) > 0 ? 1 : -1;     // rock on one side, a drop on the other
+
+    strip(-30, 30, n % 2 ? [26, 38, 34] : [24, 35, 32], dim);
+    strip(-HALF - .5, HALF + .5, [58, 60, 62], light * .8);
+    strip(-HALF, HALF, n % 2 ? [74, 77, 82] : [71, 74, 79]);
+    strip(-HALF + .15, -HALF + .32, [214, 216, 210]);
+    strip(HALF - .32, HALF - .15, [214, 216, 210]);
+    if (n % 3) strip(-.09, .09, [222, 170, 60]);
+    if (n * STEP >= FINISH && n * STEP < FINISH + STEP) for (let q = 0; q < 8; q++) strip(-HALF + q * HALF / 4, -HALF + (q + 1) * HALF / 4, q % 2 ? [240, 240, 236] : [25, 25, 25]);
+
+    const m = hill * (HALF + 2.2);
+    poly(shade(n % 2 ? [62, 60, 58] : [56, 55, 54], dim), ...at(a, m), ...at(a, m + hill * 1.5, 4.5 + noise(n)), ...at(b, m + hill * 1.5, 4.5 + noise(n + 1)), ...at(b, m));
+    if (n % 2 === 0) { const t = at(a, -hill * (HALF + 3 + noise(n) * 7), -1); tree(t[0], t[1], a.k, light * .7, n); }
+    if (n % 3 === 0) { const t = at(a, hill * (HALF + 5 + noise(n) * 4), 4.6); tree(t[0], t[1], a.k * .8, light * .55, n + 7); }
+    for (const side of [-1, 1]) {
+      const r = side * (HALF + .45);
+      poly(shade([120, 124, 128], light), ...at(a, r - .06), ...at(a, r + .06), ...at(a, r + .06, .75), ...at(a, r - .06, .75));
+      wall(r, .42, .78, [176, 181, 186]);
+      wall(r, .56, .62, [120, 126, 132]);
+      if (n % 2 === 0) { const q = at(a, r, .9); g.fillStyle = shade([255, 150, 50], clamp(light * 1.6, 0, 1)); g.fillRect(q[0] - a.k * .05, q[1], Math.max(1, a.k * .1), Math.max(1, a.k * .1)); }
+    }
+    for (const p of s.smoke) if (p.z >= n * STEP && p.z < (n + 1) * STEP && p.z > camera + 2) {
+      const [px, py] = at(a, p.x, .2);
+      g.fillStyle = `rgba(200,206,214,${p.life * .22})`;
+      g.beginPath(); g.arc(px, py, p.r * a.k, 0, 7); g.fill();
+    }
+    if (best && s.wait <= 0 && !s.done) {           // the ghost of the best run
+      const ghost = ghostAt(s.time);
+      if (ghost.n === n && a.z > BACK + 1) { const [px, py] = at(a, ghost.x); g.globalAlpha = .45; car(px, py, a.k, ghost.slide, 0, true); g.globalAlpha = 1; }
+    }
+  }
+}
+function ghostAt(time) {
+  let n = best.trail.length - 1;
+  while (n > 0 && !(best.trail[n]?.[0] <= time)) n--;
+  return { n, x: best.trail[n]?.[1] ?? 0, slide: best.trail[n]?.[2] ?? 0 };
+}
+
+/* ---------- The car: a few flat faces in 3D, which the PSP is good at ---------- */
+const faces = [];
+function face(colour, ...points) { faces.push({ colour, points }); }
+{
+  const white = [232, 233, 228], black = [27, 28, 31], glass = [38, 50, 62], red = [205, 34, 30], amber = [232, 142, 40];
+  // The outline from the side: distance along the car, height, half the width.
+  const belt = [[-2.06, .93, .77], [-1.2, .95, .81], [1.0, .93, .81], [2.0, .76, .75]];
+  const mid = [[-2.12, .56, .8], [-1.2, .56, .83], [1.0, .56, .83], [2.1, .54, .78]];
+  const low = [[-2.06, .27, .76], [-1.2, .22, .8], [1.0, .22, .8], [2.05, .26, .74]];
+  for (const e of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const q = (l, j) => [l[j][2] * e, l[j][1], l[j][0]];
+    face(white, q(belt, i), q(belt, i + 1), q(mid, i + 1), q(mid, i));
+    face(black, q(mid, i), q(mid, i + 1), q(low, i + 1), q(low, i));
+  }
+  const across = (c, a, b) => face(c, [-a[2], a[1], a[0]], [a[2], a[1], a[0]], [b[2], b[1], b[0]], [-b[2], b[1], b[0]]);
+  across(white, belt[0], mid[0]); across(black, mid[0], low[0]);
+  across(white, belt[3], belt[2]); across(black, belt[3], mid[3]); across(black, mid[3], low[3]);
+  const roof = [[-.8, 1.32, .58], [.2, 1.33, .59]], foot = [[-1.9, .95, .72], [.95, .94, .74]];
+  across(white, foot[0], belt[0]);
+  across([222, 223, 218], roof[0], roof[1]);
+  across(glass, foot[0], roof[0]); across(glass, roof[1], foot[1]);
+  for (const e of [-1, 1]) {
+    const q = ([z, y, x]) => [x * e, y, z];
+    face(white, q(foot[0]), q(roof[0]), q(roof[1]), q(foot[1]));
+    face(glass, [.735 * e, .99, -1.35], [.6 * e, 1.27, -.72], [.6 * e, 1.28, .12], [.745 * e, .98, .72]);
+    face(white, [.75 * e, .97, -.42], [.61 * e, 1.3, -.4], [.61 * e, 1.3, -.32], [.75 * e, .97, -.3]);
+    for (const z of [-1.27, 1.22]) for (const [r, c, o] of [[.31, [14, 14, 16], .835], [.19, [150, 154, 158], .845]])
+      face(c, ...Array.from({ length: 10 }, (_, i) => [o * e, .3 + r * Math.sin(i * Math.PI / 5), z + r * Math.cos(i * Math.PI / 5)]));
+    face([12, 12, 14], [.82 * e, 0, -1.56], [.62 * e, 0, -1.56], [.62 * e, .4, -1.56], [.82 * e, .4, -1.56]);
+  }
+  // The back: lights, the dark panel between them, the plate, and the small spoiler.
+  const back = (c, x1, y1, x2, y2, z = -2.14) => face(c, [x1, y1, z], [x2, y1, z], [x2, y2, z], [x1, y2, z]);
+  back(black, -.72, .64, .72, .86);
+  for (const e of [-1, 1]) { back(red, .36 * e, .66, .6 * e, .84, -2.15); back(amber, .6 * e, .66, .7 * e, .84, -2.15); back([236, 232, 220], .29 * e, .66, .36 * e, .84, -2.15); }
+  back([236, 236, 226], -.17, .37, .17, .5, -2.15);
+  back([50, 52, 56], -.78, .53, .78, .57, -2.15);
+  across(black, [-1.98, 1.03, .74], [-2.1, 1.04, .74]); across(black, [-2.1, 1.04, .74], [-2.08, .95, .74]);
+}
+function car(px, py, k, turn, lean, ghost, braking) {
+  const c = Math.cos(turn), sn = Math.sin(turn), out = [];
+  for (const f of faces) {
+    const p = f.points.map(([x, y, z]) => {
+      const tilt = y + x * lean * .09, rx = x * c + z * sn, rz = z * c - x * sn;
+      const d = FOCUS / k + rz, q = FOCUS / d;
+      return [px + rx * q, py - (tilt - EYE) * q - EYE * k, d];
+    });
+    // The camera is above the car, so near things sit lower on the screen.
+    out.push({ p, far: p.reduce((n, q) => n + q[2], 0) / p.length, colour: f.colour, f });
+  }
+  out.sort((a, b) => b.far - a.far);
+  poly("rgba(0,0,0,.35)", ...[[-1, -2.2], [1, -2.2], [1, 2.2], [-1, 2.2]].flatMap(([x, z]) => {
+    const rx = x * c + z * sn, d = FOCUS / k + z * c - x * sn; return [px + rx * FOCUS / d, py + EYE * FOCUS / d - EYE * k]; }));
+  for (const { p, colour, f } of out) {
+    // Faces turned to the side get less light.
+    const [a, b, d] = f.points, u = b.map((v, i) => v - a[i]), w = d.map((v, i) => v - a[i]);
+    const nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0];
+    const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1), side = Math.abs(nx) / (Math.hypot(nx, ny, nz) || 1);
+    let light = .74 + .24 * up - .16 * side, tint = colour;
+    if (colour[0] === 205) { light = 1; if (braking) tint = [255, 84, 66]; }
+    g.fillStyle = ghost ? "#9fc8ff" : `rgb(${tint.map(v => Math.min(255, v * light) | 0)})`;
+    g.strokeStyle = g.fillStyle; g.lineWidth = .5;
+    g.beginPath(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); g.stroke();
+  }
+}
+
+/* ---------- Dials and text ---------- */
+function text(t, x, y, size, colour = "#fff", align = "left") {
+  g.font = `600 ${size}px Bahnschrift, "Segoe UI", sans-serif`;
+  g.textAlign = align;
+  g.fillStyle = "rgba(0,0,0,.55)"; g.fillText(t, x + 1, y + 1);
+  g.fillStyle = colour; g.fillText(t, x, y);
+}
+const clock = t => `${Math.floor(t / 60)}'${(t % 60).toFixed(2).padStart(5, "0").replace(".", '"')}`;
+function dials() {
+  text(clock(s.time), 16, 30, 22);
+  if (best) text("Best " + clock(best.time), 16, 46, 11, "#c3c7cc");
+  if (best && !s.done && s.time > 1) {
+    const then = best.trail[Math.floor(s.z / STEP)]?.[0];
+    if (then) { const d = s.time - then; text((d < 0 ? "-" : "+") + Math.abs(d).toFixed(2), 100, 46, 11, d < 0 ? "#93d84e" : "#ff6a60"); }
+  }
+  // The cup.
+  const x = 34, y = 246, lean = clamp(s.slosh, -1.1, 1.1) * 9, full = 30 * s.water;
+  if (s.water > 0) poly("#69b7e0", x - 11 - full * .13, y - full + lean, x + 11 + full * .13, y - full - lean, x + 11, y, x - 11, y);
+  g.strokeStyle = Math.abs(s.slosh) > FEEL.spill ? "#ff6a60" : "#e6e7e3"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x - 17, y - 38); g.lineTo(x - 12, y + 1); g.lineTo(x + 12, y + 1); g.lineTo(x + 17, y - 38); g.stroke();
+  text(Math.round(s.water * 100) + "%", x, 262, 10, "#c3c7cc", "center");
+  // The rev counter, with the gears of the car.
+  const kmh = s.v * 3.6, gears = [0, 45, 75, 108, 140, 190], gear = Math.max(1, gears.findIndex(v => kmh < v));
+  const revs = clamp(1.2 + 6.4 * (gear === 1 ? kmh / 45 : .45 + .55 * (kmh - gears[gear - 1]) / (gears[gear] - gears[gear - 1])), 1, 8);
+  const cx = 432, cy = 222, at = r => (135 + 270 * r / 8) * Math.PI / 180;
+  g.fillStyle = "rgba(11,14,17,.8)"; g.beginPath(); g.arc(cx, cy, 38, 0, 7); g.fill();
+  g.strokeStyle = "#8b9298"; g.lineWidth = 1.5; g.stroke();
+  for (let r = 0; r <= 8; r++) {
+    g.strokeStyle = r > 7 ? "#ff4a3d" : "#e6e7e3"; g.lineWidth = 2; g.beginPath();
+    g.moveTo(cx + 34 * Math.cos(at(r)), cy + 34 * Math.sin(at(r))); g.lineTo(cx + 28 * Math.cos(at(r)), cy + 28 * Math.sin(at(r))); g.stroke();
+  }
+  g.strokeStyle = "#ff4a3d"; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 30 * Math.cos(at(revs)), cy + 30 * Math.sin(at(revs))); g.stroke();
+  text(Math.round(kmh), cx, cy + 26, 15, "#fff", "center");
+  text(gear, cx, cy - 9, 11, "#ffd21f", "center");
+  // How far down the pass.
+  g.fillStyle = "rgba(230,231,227,.25)"; g.fillRect(140, 20, 200, 3);
+  g.fillStyle = "#ffd21f"; g.fillRect(140, 20, 200 * clamp(s.z / FINISH, 0, 1), 3);
+  if (s.drifting) text("DRIFT", W / 2, 44, 13, "#ffd21f", "center");
+  if (s.wait > 0) text(Math.ceil(s.wait), W / 2, 110, 48, "#fff", "center");
+  if (s.done) {
+    g.fillStyle = "rgba(8,12,18,.72)"; g.fillRect(120, 70, 240, 104);
+    text(clock(s.time), W / 2, 104, 28, "#fff", "center");
+    text(s.gain === null ? "First run. Now beat your ghost." : s.gain < 0 ? `New best, ${(-s.gain).toFixed(2)} faster` : `${s.gain.toFixed(2)} off your best`, W / 2, 126, 12, "#ffd21f", "center");
+    text(`Water left: ${Math.round(s.water * 100)}%    Rail hits: ${s.hits}`, W / 2, 144, 11, "#c3c7cc", "center");
+    text("R  Again", W / 2, 164, 11, "#fff", "center");
+  }
+}
+function draw(key) {
+  g.save();
+  if (s.shake) g.translate((Math.random() - .5) * 8 * s.shake, (Math.random() - .5) * 8 * s.shake);
+  world();
+  const k = FOCUS / BACK;
+  car(W / 2 + (s.x - s.x * .72) * k, 118 + EYE * k, k, s.slide, clamp(-s.push / 16, -1, 1), false, key.brake);
+  g.restore();
+  dials();
+}
+
+/* ---------- A simple driver, to check that the road can be driven ---------- */
+function robot(drifts = true) {
+  const n = Math.floor(s.z / STEP), here = bend[n] ?? 0, next = bend[n + Math.ceil(s.v * .2 / STEP)] ?? 0;
+  // The highest speed that still leaves room to slow down for every bend ahead.
+  let safe = 99;
+  for (let i = 0; i < 30; i++) {
+    const c = Math.abs(bend[n + i] ?? 0);
+    if (c > .002) safe = Math.min(safe, Math.sqrt((drifts && c > .015 ? FEEL.driftGrip * .8 : FEEL.grip * .82) / c + 2 * FEEL.brake * .7 * Math.max(0, i - 1) * STEP));
+  }
+  const aim = clamp(next * 55, -1.6, 1.6), need = s.v * s.v * mix(here, next, .5) + (aim - s.x) * 3.2 - s.side * 3;
+  const key = { gas: s.v < safe, brake: s.v > safe * 1.04 };
+  let dir = 0;
+  if (s.drifting) {
+    const push = need * s.drifting;             // choose between turning in, letting go and steering against it
+    dir = push > 13 ? s.drifting : push > 7 ? 0 : -s.drifting;
+    key.drift = push > 7;
+  } else {
+    dir = Math.abs(need) > 1.6 ? Math.sign(need) : 0;
+    key.drift = drifts && Math.abs(need) > FEEL.grip * .85 && Math.abs(here) > .012;
+  }
+  key.right = dir > 0;
+  key.left = dir < 0;
+  return key;
+}
+
+/* ---------- Start ---------- */
+const down = new Set(), name = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
+addEventListener("keydown", e => {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+  down.add(name(e));
+  if (name(e) === "r") restart();
+});
+addEventListener("keyup", e => down.delete(name(e)));
+addEventListener("blur", () => down.clear());
+const keys = () => ({ left: down.has("ArrowLeft"), right: down.has("ArrowRight"), gas: down.has("ArrowUp") || down.has("x"),
+                      brake: down.has("ArrowDown") || down.has("z"), drift: down.has(" ") });
+const TICK = 1 / 120;       // the car moves in fixed steps, however fast the screen is
+restart();
+let last = performance.now(), owed = 0;
+function frame(now) {
+  owed = Math.min(.1, owed + (now - last) / 1000);
+  last = now;
+  const key = window.demo ? robot() : keys();
+  for (; owed >= TICK; owed -= TICK) step(TICK, key);
+  draw(key);
+  window.held || requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>
