@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 
-PSP_MODULE_INFO("ToshibaRemoteTest", 0, 1, 0);
+PSP_MODULE_INFO("ToshibaRemoteTest", 0, 1, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 
 #define print pspDebugScreenPrintf
@@ -39,6 +39,20 @@ static const struct {
 };
 #define SETS 3
 
+/* Ways to reach further. A longer flash is more light, up to half of the time.
+ * TVs differ in the flashes a second they hear best. flash is in eighths of a
+ * microsecond, and shift is added to the carrier. */
+static const struct { const char *name; int flash, times, shift; } strengths[] = {
+    { "1: as before", 64, 1, 0 },
+    { "2: sent 3 times", 64, 3, 0 },
+    { "3: 3 times, longer flashes", 80, 3, 0 },
+    { "4: 3 times, longest flashes", 104, 3, 0 },
+    { "5: like 4, a little slower", 104, 3, -1000 },
+    { "6: like 4, a little faster", 104, 3, 1000 },
+};
+#define STRENGTHS 6
+#define PERIOD 110000   /* microseconds from one signal to the next */
+
 static volatile int running = 1;
 static int port = -1;
 
@@ -61,9 +75,9 @@ static void add(int light, int us) {
     while (length < end && length < (int)sizeof(burst)) burst[length++] = light ? FLASHES : DARK;
 }
 
-static void make_nec(int address, int key) {
+static void make_nec(int hz, int address, int key) {
     u32 bits = address | key << 16 | (u32)(~key & 0xFF) << 24;
-    begin(38000);
+    begin(hz);
     add(1, 9000);
     add(0, 4500);
     for (int i = 0; i < 32; i++) {
@@ -74,16 +88,16 @@ static void make_nec(int address, int key) {
 }
 
 /* What NEC remotes send while a key is held. */
-static void make_nec_repeat(void) {
-    begin(38000);
+static void make_nec_repeat(int hz) {
+    begin(hz);
     add(1, 9000);
     add(0, 2250);
     add(1, 563);
 }
 
-static void make_rc5(int address, int key, int toggle) {
+static void make_rc5(int hz, int address, int key, int toggle) {
     int bits = 3 << 12 | toggle << 11 | address << 6 | key;
-    begin(36000);
+    begin(hz);
     for (int i = 13; i >= 0; i--) {
         int one = bits >> i & 1;
         add(!one, 889);
@@ -108,7 +122,7 @@ static int tune(u32 whole, u32 part, u32 flash) {
     return 0;
 }
 
-static int set_carrier(int hz) {
+static int set_carrier(int hz, int flash) {
     int usual = 115200;
     KernelCallArg call;
     /* The clock is 24 MHz; the divisor counts in 64ths of 16 bits. */
@@ -119,7 +133,7 @@ static int set_carrier(int hz) {
     memset(&call, 0, sizeof(call));
     call.arg1 = divisor >> 6;
     call.arg2 = divisor & 63;
-    call.arg3 = 64;
+    call.arg3 = flash;
     error = kuKernelCall((void *)tune, &call);
     return error < 0 ? error : (int)call.ret1;
 }
@@ -148,24 +162,26 @@ static int callback_thread(SceSize args, void *argp) {
     return 0;
 }
 
-static void draw(int set, const char *status) {
+static void draw(int set, int strength, const char *status) {
     pspDebugScreenSetXY(0, 2);
     print("   Toshiba remote test\n\n");
-    print("   Signal  %-30s\n\n\n", sets[set].name);
+    print("   Signal    %-30s\n\n", sets[set].name);
+    print("   Strength  %-30s\n\n\n", strengths[strength].name);
+    print("   L / R          Choose the strength\n\n");
     print("   Left / Right   Choose the signal\n\n");
     print("   Up / Down      Volume\n\n");
     print("   Square         Mute\n\n");
     print("   Triangle       Power\n\n");
     print("   HOME           Quit\n\n\n");
     print("   Point the top edge of the PSP at the TV,\n");
-    print("   about a metre away. Try the volume first.\n\n\n");
+    print("   and see how far away the volume still works.\n\n\n");
     print("   %-50s", status);
 }
 
 int main(void) {
     SceCtrlData pad;
     unsigned before = ~0u;
-    int set = 0, tuned = 0, toggle = 0, holding = -1, error;
+    int set = 0, strength = 0, tuned = 0, toggle = 0, holding = -1, error;
     char status[64] = "Ready";
     u64 next = 0;
 
@@ -178,14 +194,19 @@ int main(void) {
     FILE *f = fopen("signals.bin", "wb");
     for (int s = 0; s < SETS; s++)
         for (int k = 0; k < KEYS; k++) {
-            if (sets[s].kind == NEC) make_nec(sets[s].address, sets[s].keys[k]);
-            else make_rc5(sets[s].address, sets[s].keys[k], k & 1);
+            if (sets[s].kind == NEC) make_nec(sets[s].carrier, sets[s].address, sets[s].keys[k]);
+            else make_rc5(sets[s].carrier, sets[s].address, sets[s].keys[k], k & 1);
             fwrite(&length, 4, 1, f);
             fwrite(burst, 1, length, f);
         }
-    make_nec_repeat();
+    make_nec_repeat(38000);
     fwrite(&length, 4, 1, f);
     fwrite(burst, 1, length, f);
+    for (int hz = 37000; hz <= 39000; hz += 2000) {
+        make_nec(hz, sets[0].address, sets[0].keys[VOLUME_UP]);
+        fwrite(&length, 4, 1, f);
+        fwrite(burst, 1, length, f);
+    }
     fclose(f);
 #endif
 
@@ -204,6 +225,11 @@ int main(void) {
             holding = -1;
             if (port >= 0) snprintf(status, sizeof(status), "Ready");
         }
+        step = !!(pressed & PSP_CTRL_RTRIGGER) - !!(pressed & PSP_CTRL_LTRIGGER);
+        if (step) {
+            strength = (strength + step + STRENGTHS) % STRENGTHS;
+            tuned = 0;
+        }
         static const struct { unsigned button; int key; } buttons[] = {
             { PSP_CTRL_TRIANGLE, POWER }, { PSP_CTRL_UP, VOLUME_UP }, { PSP_CTRL_DOWN, VOLUME_DOWN },
             { PSP_CTRL_SQUARE, MUTE },
@@ -220,25 +246,29 @@ int main(void) {
             }
         }
         if (key >= 0 && port >= 0 && (!again || sceKernelGetSystemTimeWide() >= (SceInt64)next)) {
+            int hz = sets[set].carrier + strengths[strength].shift;
+            /* Sent twice, power would switch the TV on and off again. */
+            int times = key == POWER || key == MUTE ? 1 : strengths[strength].times;
+
             error = 0;
-            if (tuned != sets[set].carrier) {
-                error = set_carrier(sets[set].carrier);
-                tuned = error < 0 ? 0 : sets[set].carrier;
+            if (tuned != hz) {
+                error = set_carrier(hz, strengths[strength].flash);
+                tuned = error < 0 ? 0 : hz;
             }
-            if (sets[set].kind == RC5) {
-                if (!again) toggle ^= 1;
-                make_rc5(sets[set].address, sets[set].keys[key], toggle);
-            } else if (again) {
-                make_nec_repeat();
-            } else {
-                make_nec(sets[set].address, sets[set].keys[key]);
+            if (!again) toggle ^= 1;
+            if (sets[set].kind == RC5) make_rc5(hz, sets[set].address, sets[set].keys[key], toggle);
+            else if (again && times == 1) make_nec_repeat(hz);
+            else make_nec(hz, sets[set].address, sets[set].keys[key]);
+            for (int i = 0; i < times && error >= 0; i++) {
+                SceInt64 wait = (SceInt64)next - sceKernelGetSystemTimeWide();
+                if (wait > 0 && wait <= PERIOD) sceKernelDelayThread((unsigned)wait);
+                next = sceKernelGetSystemTimeWide() + PERIOD;
+                error = send();
             }
-            next = sceKernelGetSystemTimeWide() + 110000;
-            if (error >= 0) error = send();
             if (error < 0) snprintf(status, sizeof(status), "Could not send. Error %08X", error);
             else snprintf(status, sizeof(status), "Sent %s", key_names[key]);
         }
-        draw(set, status);
+        draw(set, strength, status);
     }
 
     if (port >= 0) {
