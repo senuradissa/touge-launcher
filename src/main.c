@@ -13,6 +13,7 @@
 #include "launch.h"
 #include "music.h"
 #include "sound.h"
+#include "speed.h"
 #include "ui.h"
 #include "usb.h"
 #include "video.h"
@@ -23,7 +24,7 @@ PSP_HEAP_SIZE_KB(-1);                   /* everything but the next line */
 PSP_HEAP_THRESHOLD_SIZE_KB(2048);       /* threads and decoders */
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "1.0"      /* goes up with every build that is handed out */
+#define VERSION "1.1"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -76,6 +77,7 @@ static void stop_loading(void) {
 static void find_games(const char *self) {
     games_scan(self);
     history_load();
+    speeds_load();
     music_scan();
     icons_forget();
     backdrop_forget();
@@ -190,12 +192,12 @@ static void draw_with_panel(void) {
     draw_rect(255, 0, 1, SCREEN_H, theme->line);
 }
 
-enum { MENU_USB, MENU_SETTINGS, MENU_DETAILS, MENU_SPEED, MENU_PSP, MENU_ITEMS };
+enum { MENU_USB, MENU_SETTINGS, MENU_CPU, MENU_DETAILS, MENU_SPEED, MENU_PSP, MENU_ITEMS };
 
 /* Returns the chosen item or -1. */
 static int menu(void) {
-    static const char *names[MENU_ITEMS] = { "Connect USB", "Settings", "Game details", "Show speed",
-                                               "PSP menu" };
+    static const char *names[MENU_ITEMS] = { "Connect USB", "Settings", "CPU speed", "Game details",
+                                               "Show frame rate", "PSP menu" };
     unsigned before = ~0u;
     int at = 0;
 
@@ -213,8 +215,8 @@ static int menu(void) {
 
         draw_with_panel();
         for (int i = 0; i < MENU_ITEMS; i++) {
-            if (i == at) draw_rect(256, 40 + i * 36, 224, 36, theme->highlight);
-            draw_text(276, 64 + i * 36, .85f, i == at ? theme->on_highlight : theme->ink, ALIGN_LEFT,
+            if (i == at) draw_rect(256, 36 + i * 33, 224, 33, theme->highlight);
+            draw_text(276, 58 + i * 33, .85f, i == at ? theme->on_highlight : theme->ink, ALIGN_LEFT,
                       names[i]);
         }
         draw_text(276, 256, .7f, theme->ink, ALIGN_LEFT, "X  Choose      O  Close");
@@ -411,14 +413,21 @@ int main(int argc, char *argv[]) {
             if (item == MENU_USB) usb_screen(self, argc > 0 ? argv[0] : self);
             if (item == MENU_SPEED) gfx_toggle_speed();
             if (item == MENU_SETTINGS) settings_screen();
+            if (item == MENU_CPU && g) speed_screen(g);
             if (item == MENU_DETAILS && g) details_screen(g);
             if (item == MENU_PSP) psp_menu_screen(starts_itself);
             before = ~0u;
             continue;
         }
-        if (style()->update(pressed, move)) {
-            error = start_game(style()->game(), 0);
-            before = ~0u;   /* ignore buttons still held from the animation */
+        int chosen = style()->update(pressed, move);
+        if (chosen == DO_PLAY) error = start_game(style()->game(), 0);
+        if (chosen == DO_SPEED) {
+            sound_play(SOUND_CHOOSE);
+            video_want(-1);
+            speed_screen(style()->game());
+        }
+        if (chosen) {
+            before = ~0u;   /* ignore buttons still held from there */
         }
 
         const Game *g = style()->game();

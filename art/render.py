@@ -87,6 +87,23 @@ def tacho():
 <text x="84" y="142" fill="#9ba1a8" font-family="Arial" font-size="12" text-anchor="middle">x1000</text></svg>'''
 
 
+def dial():
+    """The rev counter for the processor speed, 0 to 400 MHz over 270 degrees."""
+    def at(mhz, radius):
+        a = math.radians(135 + 270 * mhz / 400)
+        return f"{90 + radius * math.cos(a):.1f} {90 + radius * math.sin(a):.1f}"
+    marks = "".join(f'<path d="M{at(m, 81)} L{at(m, 68 if m % 100 == 0 else 75)}" '
+                    f'stroke="{"#ff4a3d" if m > 340 else "#e6e7e3"}" stroke-width="{3 if m % 100 == 0 else 1.6}"/>'
+                    for m in range(0, 401, 20))
+    numbers = "".join('<text x="{}" y="{}" dy="5">{}</text>'.format(*at(m, 53).split(), m)
+                      for m in range(0, 401, 100))
+    return f'''<svg width="180" height="180" viewBox="0 0 180 180" style="display:block">
+<circle cx="90" cy="90" r="87.5" fill="#0b0e11" stroke="#8b9298" stroke-width="2.5"/>
+<path d="M{at(340, 81)} A81 81 0 0 1 {at(400, 81)}" fill="none" stroke="#ff4a3d" stroke-width="4"/>{marks}
+<g fill="#e6e7e3" font-family="Arial" font-weight="700" font-size="14" text-anchor="middle">{numbers}</g>
+<circle cx="90" cy="90" r="9" fill="#2b3137"/></svg>'''
+
+
 def images():
     svg = car(165, False)
     wheels = re.findall(r"<g>.*?</g>", svg, re.S)
@@ -109,6 +126,7 @@ def images():
                             f'style="display:block">{popup}</svg>')
     yield "beam", 136, 98, BEAM
     yield "tacho", 84, 84, tacho()
+    yield "dial", 180, 180, dial()
     scene, lights = mountain(ridge)
     yield "mountain", 480, 272, scene
     yield "lights", 200, 120, lights

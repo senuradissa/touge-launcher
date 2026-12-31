@@ -98,6 +98,11 @@ void clock_text(char out[8]) {
     snprintf(out, 8, "%02u:%02u", t.hour % 24u, t.minute % 60u);
 }
 
+void about_text(const Game *g, char *out, int size) {
+    if (g->mhz) snprintf(out, size, "%s, %d MHz", game_kind_name(g->kind), g->mhz);
+    else snprintf(out, size, "%s", game_kind_name(g->kind));
+}
+
 void draw_game(int game, int x, int y, int w, int h) {
     int missing;
     const Image *clip = video_frame(game), *icon = clip ? clip : icons_get(game, &missing);

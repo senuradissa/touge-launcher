@@ -77,7 +77,7 @@ static int update(unsigned pressed, unsigned move) {
     if (current == MUSIC) {
         if (!turn) music_tab_update(pressed, move);
         s->at += (music_tab_at() - s->at) * .18f;
-        return 0;
+        return DO_NOTHING;
     }
     int old = s->selected;
     if ((move & PSP_CTRL_LEFT) && s->selected > 0) s->selected--;
@@ -87,7 +87,8 @@ static int update(unsigned pressed, unsigned move) {
     backdrop_want(s->count ? s->first + s->selected : -1);
     s->at += (s->selected - s->at) * .18f;
     if (fabsf(s->selected - s->at) < .002f) s->at = s->selected;
-    return pressed & PSP_CTRL_CROSS && s->count;
+    if (!s->count) return DO_NOTHING;
+    return pressed & PSP_CTRL_CROSS ? DO_PLAY : pressed & PSP_CTRL_SQUARE ? DO_SPEED : DO_NOTHING;
 }
 
 static void draw_status(void) {
@@ -139,7 +140,9 @@ static void draw(int error) {
             snprintf(text, sizeof(text), "Could not start. Error %08X", error);
             draw_text(SHELF_X, 158, .65f, theme->red, ALIGN_LEFT, text);
         } else {
-            draw_text(SHELF_X, 158, .65f, theme->ink, ALIGN_LEFT, game_kind_name(g->kind));
+            char about[40];
+            about_text(g, about, sizeof(about));
+            draw_text(SHELF_X, 158, .65f, theme->ink, ALIGN_LEFT, about);
         }
     } else {
         draw_text(SHELF_X, 90, .8f, theme->grey, ALIGN_LEFT,

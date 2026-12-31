@@ -15,7 +15,9 @@ music is playing.
 
 Early days. It runs from the Memory Stick and does not write to the PSP's
 internal flash. It saves two files in its own folder: `settings.txt`, and
-`history.txt` with favourites and when games were started.
+`history.txt` with favourites and when games were started. A CPU speed you choose
+for a game becomes a line in ARK's own `PSP/SAVEDATA/ARK_01234/SETTINGS.TXT`; the
+file from before the last change is kept next to it as `SETTINGS.OLD`.
 
 ## Needs
 
@@ -51,8 +53,9 @@ To get the PSP menu back, hold Select while the PSP starts.
 - L / R: switch between games, apps and music, or between lists
 - Music: Up / Down choose, X opens a folder, plays or pauses, O goes back, Left / Right skip, Square shuffles
 - X: start (X again skips the animation, O goes back)
-- Start > Show speed, or L and R together: show frames per second, and the
+- Start > Show frame rate, or L and R together: show frames per second, and the
   milliseconds taken by the program + the graphics chip
+- Square, or Start > CPU speed: choose how fast the processor runs for a game
 - Select: dark or light background
 - Start: menu (USB, settings, game details, the normal PSP menu)
 - Triangle (Shelf): open the library; Square there marks a favourite

@@ -36,11 +36,13 @@ u32 highlight_colour(int i);
 u32 text_colour(int i);
 u32 background_paper(int background);
 
+enum { DO_NOTHING, DO_PLAY, DO_SPEED };
+
 /* One look of the launcher. */
 typedef struct {
     void (*load)(void);                         /* pictures; may be called again */
     void (*open)(void);                         /* the list of games is new */
-    int (*update)(unsigned pressed, unsigned move); /* returns 1 to start the game */
+    int (*update)(unsigned pressed, unsigned move); /* returns one of these */
     void (*draw)(int error);                    /* between gfx_begin and gfx_end */
     void (*draw_loading)(void);
     Game *(*game)(void);                        /* the selected one, or NULL */
@@ -53,6 +55,8 @@ extern volatile int running;
 
 float clamp(float v, float low, float high);
 void clock_text(char out[8]);
+/* Such as "PSP", or "PSP, 333 MHz" when a speed was chosen. */
+void about_text(const Game *g, char *out, int size);
 void draw_game(int game, int x, int y, int w, int h);
 unsigned new_buttons(unsigned *before);
 /* Moves through a menu with Up and Down. */

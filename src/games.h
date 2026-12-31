@@ -12,6 +12,8 @@ typedef struct {
     char path[256];
     char title[128];    /* UTF-8 */
     char id[16];        /* such as ULUS10041, or empty */
+    char code[10];      /* the same from the disc itself, as ARK reads it, or empty */
+    int mhz;            /* processor speed, or 0 when the game chooses; see speed.h */
     unsigned started;           /* how many times; see history.h */
     unsigned long long last;    /* when, or 0 */
     int favourite;

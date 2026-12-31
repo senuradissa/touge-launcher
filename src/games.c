@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <malloc.h>
 #include <pspiofilemgr.h>
 #include <stdio.h>
@@ -56,6 +57,19 @@ static void title_from_name(char *out, u32 size, const char *name) {
     if (dot) *dot = 0;
 }
 
+/* Keeps a code such as ULUS-10041 as ULUS10041, if it looks like one. */
+static void set_code(Game *g, const char *id) {
+    char code[10];
+    int n = 0;
+
+    for (; *id && n < 9; id++)
+        if (*id != '-') code[n++] = *id;
+    code[n] = 0;
+    for (int i = 0; i < n; i++)
+        if (i < 4 ? !isalpha((u8)code[i]) : !isdigit((u8)code[i])) return;
+    if (n == 9) memcpy(g->code, code, sizeof(code));
+}
+
 static void add_disc(const char *path, const char *name) {
     if (game_count >= MAX_GAMES) return;
     Game *g = &games[game_count++];
@@ -66,6 +80,8 @@ static void add_disc(const char *path, const char *name) {
     Disc d;
     u32 at, size;
     if (disc_open(&d, path) == 0) {
+        char code[11] = "";
+        if (disc_read(&d, code, 16 * 2048 + 883, 10) == 0) set_code(g, code);
         if (disc_find(&d, "PSP_GAME/PARAM.SFO", &at, &size) == 0 && size <= MAX_SFO) {
             u8 *sfo = malloc(size);
             if (sfo && disc_read(&d, sfo, at, size) == 0) {
@@ -115,6 +131,7 @@ static void add_eboot(const char *path, const char *folder) {
     snprintf(g->path, sizeof(g->path), "%s", path);
     snprintf(g->title, sizeof(g->title), "%.127s", title[0] ? title : folder);
     snprintf(g->id, sizeof(g->id), "%s", id);
+    set_code(g, id);
 }
 
 static void scan_discs(const char *dir, int depth) {

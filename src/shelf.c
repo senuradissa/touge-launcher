@@ -130,7 +130,7 @@ static int update(unsigned pressed, unsigned move) {
         category = 0;
         fill(current(), 0);
         sound_play(SOUND_CHOOSE);
-        return 0;
+        return DO_NOTHING;
     } else if (in_library && (pressed & PSP_CTRL_CIRCLE)) {
         in_library = 0;
         tab = 0;
@@ -146,7 +146,7 @@ static int update(unsigned pressed, unsigned move) {
         sound_play(SOUND_CHOOSE);
     } else if (in_music()) {
         if (!turn) music_tab_update(pressed, move);
-        return 0;
+        return DO_NOTHING;
     }
 
     if ((move & back) && selected > 0) selected--;
@@ -156,7 +156,9 @@ static int update(unsigned pressed, unsigned move) {
     backdrop_want(current());
     at += (selected - at) * .2f;
     if (fabsf(selected - at) < .002f) at = selected;
-    return pressed & PSP_CTRL_CROSS && count;
+    if (!count) return DO_NOTHING;
+    if (pressed & PSP_CTRL_CROSS) return DO_PLAY;
+    return !in_library && (pressed & PSP_CTRL_SQUARE) ? DO_SPEED : DO_NOTHING;
 }
 
 static void draw_status(void) {
@@ -198,10 +200,11 @@ static void draw_home(int error) {
     }
     if (count) {
         const Game *g = selected_game();
-        char last[64], text[96];
+        char last[64], about[40], text[112];
         draw_text_sliding(LEFT, 84, 440, 1.5f, theme->ink, g->title);
         history_text(g, last, sizeof(last));
-        snprintf(text, sizeof(text), "%s. %s", game_kind_name(g->kind), last);
+        about_text(g, about, sizeof(about));
+        snprintf(text, sizeof(text), "%s. %s", about, last);
         if (error) draw_error(LEFT, 106, error);
         else draw_text(LEFT, 106, .75f, theme->ink, ALIGN_LEFT, text);
     } else {
@@ -222,7 +225,7 @@ static void draw_home(int error) {
             draw_rect(gx - EDGE, SHELF_BOTTOM - h - EDGE, w + 2 * EDGE, h + 2 * EDGE, theme->highlight);
         draw_game(list[i], gx, SHELF_BOTTOM - h, w, h);
     }
-    draw_text(LEFT, 258, .7f, theme->ink, ALIGN_LEFT, "×  Play      △  Library      START  Menu");
+    draw_text(LEFT, 258, .7f, theme->ink, ALIGN_LEFT, "×  Play      △  Library      □  CPU speed      START  Menu");
 }
 
 static void draw_size(float x, float y, const Game *g) {
@@ -277,7 +280,8 @@ static void draw_library(int error) {
     char text[64];
     draw_game(current(), ABOUT_X, LIST_Y, ICON_W, ICON_H);
     draw_text_sliding(ABOUT_X, 115, ICON_W, .95f, theme->ink, g->title);
-    draw_text(ABOUT_X, 134, .65f, theme->grey, ALIGN_LEFT, game_kind_name(g->kind));
+    about_text(g, text, sizeof(text));
+    draw_text(ABOUT_X, 134, .65f, theme->grey, ALIGN_LEFT, text);
     if (g->kind == GAME_DISC) draw_size(ABOUT_X, 150, g);
     snprintf(text, sizeof(text), g->started == 1 ? "Started once" : g->started ? "Started %u times"
              : "Never started", g->started);
