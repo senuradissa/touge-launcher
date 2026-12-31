@@ -47,6 +47,17 @@ so use it instead of `dist`, also for updates.
 
 To get the PSP menu back, hold Select while the PSP starts.
 
+## The garage
+
+`garage/garage.bat` makes a web page on the computer about a PSP connected with
+USB: its games with their artwork, what was played, the CPU speeds, and what fills
+the Memory Stick. It needs only Python, and never writes to the PSP.
+
+The page goes in `Documents/PSP Garage`, along with a zip of the saves each time
+they change. The last 20 are kept. Games installed to the Memory Stick (saves over
+100 MB) are left out. To bring a save back, copy its folder from a zip to
+`PSP/SAVEDATA`.
+
 ## Controls
 
 - Left / Right: choose (hold to go faster)

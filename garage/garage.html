@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSP Garage</title>
+<style>
+:root { --paper: #101418; --tile: #1b2127; --line: #333c45; --ink: #e6e7e3; --grey: #9ba1a8; --mark: #ffd21f; }
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+       font: 16px/1.5 Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
+main, .hero .headline { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+h1, h2, h3, p { margin: 0; font-weight: 600; text-wrap: balance; }
+p { font-weight: 400; }
+h2 { font-size: 22px; margin: 48px 0 16px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
+.grey { color: var(--grey); }
+
+.hero { min-height: 400px; display: flex; align-items: flex-end; padding: 96px 0 32px;
+        background: var(--tile) center 25% / cover; position: relative; }
+.hero::before { content: ""; position: absolute; inset: 0;
+                background: linear-gradient(#10141866, #10141899 45%, var(--paper)); }
+.hero .headline { position: relative; width: 100%; }
+.hero h1 { font-size: clamp(32px, 6vw, 60px); line-height: 1.05; margin: 4px 0 8px; }
+.name { position: absolute; top: 24px; left: 0; right: 0; }
+.name div { max-width: 1160px; margin: 0 auto; padding: 0 24px; display: flex; justify-content: space-between; gap: 16px; }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px;
+         border-bottom: 1px solid var(--line); padding: 24px 0; }
+.facts b { display: block; font-size: 34px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); column-gap: 56px; }
+ol { list-style: none; margin: 0; padding: 0; }
+ol button { display: grid; grid-template-columns: 72px 1fr auto; gap: 14px; align-items: center; width: 100%;
+            text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 0; cursor: pointer; }
+ol button:hover .title { color: var(--mark); }
+ol .cover { border-radius: 3px; }
+.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.cover { display: block; width: 100%; aspect-ratio: 144 / 80; object-fit: cover; background: var(--tile); }
+.bar { display: flex; gap: 2px; height: 26px; border-radius: 4px; overflow: hidden; background: var(--tile); }
+.key { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 14px; }
+.key i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 8px; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.tools input, .tools select { background: var(--tile); border: 1px solid var(--line); border-radius: 4px; padding: 9px 12px; min-width: 0; }
+.tools input { flex: 1 1 220px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 24px 18px; }
+.grid button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; min-width: 0; }
+.grid .cover { border-radius: 4px; box-shadow: 0 0 0 0 var(--mark); transition: box-shadow .12s; }
+.grid button:hover .cover, .grid button:focus-visible .cover { box-shadow: 0 0 0 3px var(--mark); }
+.grid button:focus-visible { outline: 0; }
+.grid .title { margin-top: 9px; }
+.small { font-size: 14px; }
+
+dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); border: 1px solid var(--line); border-radius: 6px;
+         padding: 0; background: var(--paper); color: var(--ink); }
+dialog::backdrop { background: #000b; }
+dialog .art { width: 100%; aspect-ratio: 480 / 272; object-fit: cover; display: block; background: var(--tile); }
+dialog .inside { padding: 22px 26px 28px; }
+dialog h3 { font-size: 28px; line-height: 1.15; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 24px; margin: 18px 0; }
+dt { color: var(--grey); } dd { margin: 0; overflow-wrap: anywhere; }
+.save { border-top: 1px solid var(--line); padding: 10px 0; }
+.close { position: absolute; top: 12px; right: 12px; background: #101418d9; border: 1px solid var(--line); border-radius: 4px;
+         padding: 6px 14px; cursor: pointer; }
+footer { margin: 56px 0 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header class="hero" id="hero">
+  <div class="name"><div><span>PSP Garage</span><span class="grey" id="made"></span></div></div>
+  <div class="headline"><p id="heroWhy"></p><h1 id="heroTitle"></h1><p id="heroAbout" class="grey"></p></div>
+</header>
+<main>
+  <section class="facts" id="facts" aria-label="In numbers"></section>
+  <div class="two">
+    <section><h2>Most started</h2><ol id="most"></ol></section>
+    <section><h2>Not played yet</h2><ol id="untouched"></ol></section>
+  </div>
+  <section><h2>Memory Stick</h2><div class="bar" id="bar"></div><div class="key" id="key"></div></section>
+  <section>
+    <h2>The collection</h2>
+    <div class="tools">
+      <input id="search" type="search" placeholder="Search" aria-label="Search the collection">
+      <select id="show" aria-label="Show"><option value="games">Games</option><option value="favourite">Favourites</option>
+        <option value="new">Not played yet</option><option value="saved">With saves</option><option value="App">Apps</option></select>
+      <select id="sort" aria-label="Sort by"><option value="title">By name</option><option value="last">Last played</option>
+        <option value="started">Most started</option><option value="size">Largest</option></select>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="grey" id="none" hidden>Nothing matches.</p>
+  </section>
+  <footer class="grey" id="foot"></footer>
+</main>
+<dialog id="about"><button class="close" id="close">Close</button><div id="inside"></div></dialog>
+
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// Makes an element. Titles from games are always added as text, never as HTML.
+function make(tag, options = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), options);
+  e.append(...children);
+  return e;
+}
+const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const day = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+// The launcher only counts its own starts. A save shows a game was played before that.
+const hasSave = g => g.saves.some(s => !s.installed);
+const times = g => g.started > 1 ? `Started ${g.started} times` : g.started ? "Started once" : hasSave(g) ? "Played before" : "Not played yet";
+const cover = g => g.icon ? make("img", { className: "cover", src: g.icon, alt: "", loading: "lazy" }) : make("div", { className: "cover" });
+const kinds = { PSP: "PSP disc", Store: "PlayStation Store", PS1: "PS1", App: "App" };
+
+const games = PSP.games.filter(g => g.kind !== "App");
+const byLast = [...PSP.games].filter(g => g.last).sort((a, b) => b.last.localeCompare(a.last));
+
+function open(g) {
+  const list = make("dl");
+  const row = (name, value) => value && list.append(make("dt", { textContent: name }), make("dd", { textContent: value }));
+  row("Played", times(g) + (g.last ? `, last on ${day(g.last)}` : ""));
+  row("CPU speed", g.mhz ? `${g.mhz} MHz` : "Auto");
+  row("Size", size(g.size));
+  row("Code", g.code);
+  row("File", g.path.replace("ms0:/", ""));
+  const inside = make("div", { className: "inside" },
+    make("h3", { textContent: g.title }),
+    make("p", { className: "grey", textContent: kinds[g.kind] + (g.favourite ? ", favourite" : "") }), list);
+  if (g.saves.length) inside.append(make("h3", { textContent: "Saves", style: "font-size:19px;margin:8px 0" }));
+  for (const s of g.saves)
+    inside.append(make("div", { className: "save" }, make("div", { textContent: s.name }),
+      make("div", { className: "grey small", textContent: [s.detail, `${day(s.time)}, ${size(s.size)}`, s.installed && "installed game files, not backed up"].filter(Boolean).join(" · ") })));
+  $("inside").replaceChildren(...(g.picture ? [make("img", { className: "art", src: g.picture, alt: "" })] : []), inside);
+  if (!g.picture) inside.style.paddingTop = "56px";
+  $("about").showModal();
+  $("about").scrollTop = 0;
+}
+
+function rows(id, list, note, empty) {
+  $(id).replaceChildren(...list.map(g => make("li", {}, make("button", { onclick: () => open(g) }, cover(g),
+    make("span", { className: "title", textContent: g.title }), make("span", { className: "grey", textContent: note(g) })))));
+  if (!list.length) $(id).append(make("li", { className: "grey", textContent: empty }));
+}
+
+function draw() {
+  const text = $("search").value.trim().toLowerCase(), show = $("show").value, sort = $("sort").value;
+  const shown = (show === "App" ? PSP.games.filter(g => g.kind === "App") : games).filter(g =>
+    (show !== "favourite" || g.favourite) && (show !== "new" || !g.started && !hasSave(g)) && (show !== "saved" || hasSave(g)) &&
+    (g.title + " " + g.path).toLowerCase().includes(text));
+  shown.sort((a, b) => (sort === "last" ? b.last.localeCompare(a.last) : sort === "title" ? 0 : b[sort] - a[sort]) ||
+    a.title.localeCompare(b.title));
+  $("grid").replaceChildren(...shown.map(g => make("button", { onclick: () => open(g) }, cover(g),
+    make("div", { className: "title", textContent: (g.favourite ? "★ " : "") + g.title }),
+    make("div", { className: "grey small", textContent: sort === "size" ? size(g.size) : sort === "last" && g.last ? day(g.last) : times(g) }))));
+  $("none").hidden = shown.length > 0;
+}
+
+const star = byLast.find(g => g.kind !== "App") || games[0];
+if (star) {
+  $("heroWhy").textContent = star.last ? "Last played" : "Ready to play";
+  $("heroTitle").textContent = star.title;
+  $("heroAbout").textContent = star.last ? `${day(star.last)}. ${times(star)}.` : "";
+  if (star.picture) $("hero").style.backgroundImage = `url("${star.picture}")`;
+}
+$("made").textContent = "Updated " + day(PSP.made);
+
+const saves = PSP.games.reduce((n, g) => n + g.saves.filter(s => !s.installed).length, 0) + PSP.others.length;
+for (const [n, text] of [[games.length, "games"], [games.filter(g => g.started || hasSave(g)).length, "of them played"],
+    [games.reduce((n, g) => n + g.started, 0), "starts from the launcher"], [saves, "saves"], [PSP.songs, "songs"]])
+  $("facts").append(make("div", {}, make("b", { textContent: n.toLocaleString("en-GB") }), make("span", { className: "grey", textContent: text })));
+
+rows("most", [...games].filter(g => g.started).sort((a, b) => b.started - a.started || b.last.localeCompare(a.last)).slice(0, 6),
+  g => g.started + "×", "Start some games from the launcher and they show up here.");
+// A different handful each day, so every game gets its turn.
+const fresh = games.filter(g => !g.started && !hasSave(g)), turn = Math.floor(Date.now() / 864e5) * 6 % (fresh.length || 1);
+rows("untouched", [...fresh.slice(turn), ...fresh.slice(0, turn)].slice(0, 6), g => size(g.size), "You have tried everything!");
+
+const colours = { Games: "#ffd21f", Music: "#69b7e0", Saves: "#ff6a60", Videos: "#93d84e", Other: "#8b9298", Free: "#333c45" };
+for (const p of [...PSP.storage.parts, { name: "Free", size: PSP.storage.free }]) {
+  $("bar").append(make("div", { style: `flex:${p.size} 0 0;min-width:3px;background:${colours[p.name]}` }));
+  $("key").append(make("span", {}, make("i", { style: `background:${colours[p.name]}` }), `${p.name} `, make("span", { className: "grey", textContent: size(p.size) })));
+}
+$("foot").textContent = PSP.backups ? `Saves last backed up on ${day(PSP.backup)}. ${PSP.backups === 1 ? "There is 1 copy" : `There are ${PSP.backups} copies`} in the saves folder next to this page.` : "No saves to back up yet.";
+
+for (const id of ["search", "show", "sort"]) $(id).addEventListener("input", draw);
+$("close").onclick = () => $("about").close();
+$("about").onclick = e => { if (e.target === $("about")) $("about").close(); };
+draw();
+</script>
+</html>
