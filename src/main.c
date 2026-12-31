@@ -12,6 +12,7 @@
 #include "icons.h"
 #include "launch.h"
 #include "music.h"
+#include "playtime.h"
 #include "sound.h"
 #include "speed.h"
 #include "ui.h"
@@ -24,7 +25,7 @@ PSP_HEAP_SIZE_KB(-1);                   /* everything but the next line */
 PSP_HEAP_THRESHOLD_SIZE_KB(2048);       /* threads and decoders */
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "1.1"      /* goes up with every build that is handed out */
+#define VERSION "1.2"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -78,6 +79,7 @@ static void find_games(const char *self) {
     games_scan(self);
     history_load();
     speeds_load();
+    playtime_load();
     music_scan();
     icons_forget();
     backdrop_forget();
@@ -334,9 +336,11 @@ static int start_game(Game *g, int use_eboot) {
     unsigned long long last = g->last;
     history_started(g);
     history_save();
+    playtime_begin(g);
     int error = game_launch(g, use_eboot);
 
     /* Still here, so it did not start. */
+    playtime_cancel();
     g->started = started;
     g->last = last;
     history_save();
@@ -390,6 +394,7 @@ int main(int argc, char *argv[]) {
         style()->draw_loading();
         gfx_end();
     }
+    playtime_finish();
     find_games(self);
     start_loading();
     if (settings.autoplay && track_count)

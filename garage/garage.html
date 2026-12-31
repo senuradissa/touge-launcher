@@ -76,7 +76,7 @@ footer { margin: 56px 0 40px; padding-top: 18px; border-top: 1px solid var(--lin
 <main>
   <section class="facts" id="facts" aria-label="In numbers"></section>
   <div class="two">
-    <section><h2>Most started</h2><ol id="most"></ol></section>
+    <section><h2 id="mostTitle">Most started</h2><ol id="most"></ol></section>
     <section><h2>Not played yet</h2><ol id="untouched"></ol></section>
   </div>
   <section><h2>Memory Stick</h2><div class="bar" id="bar"></div><div class="key" id="key"></div></section>
@@ -87,7 +87,7 @@ footer { margin: 56px 0 40px; padding-top: 18px; border-top: 1px solid var(--lin
       <select id="show" aria-label="Show"><option value="games">Games</option><option value="favourite">Favourites</option>
         <option value="new">Not played yet</option><option value="saved">With saves</option><option value="App">Apps</option></select>
       <select id="sort" aria-label="Sort by"><option value="title">By name</option><option value="last">Last played</option>
-        <option value="started">Most started</option><option value="size">Largest</option></select>
+        <option value="time">Most played</option><option value="started">Most started</option><option value="size">Largest</option></select>
     </div>
     <div class="grid" id="grid"></div>
     <p class="grey" id="none" hidden>Nothing matches.</p>
@@ -111,6 +111,8 @@ const day = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month
 // The launcher only counts its own starts. A save shows a game was played before that.
 const hasSave = g => g.saves.some(s => !s.installed);
 const times = g => g.started > 1 ? `Started ${g.started} times` : g.started ? "Started once" : hasSave(g) ? "Played before" : "Not played yet";
+const played = g => g.sessions.reduce((n, s) => n + s.seconds, 0);
+const length = s => s < 3600 ? `${Math.max(1, Math.floor(s / 60))} min` : `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`;
 const cover = g => g.icon ? make("img", { className: "cover", src: g.icon, alt: "", loading: "lazy" }) : make("div", { className: "cover" });
 const kinds = { PSP: "PSP disc", Store: "PlayStation Store", PS1: "PS1", App: "App" };
 
@@ -121,6 +123,10 @@ function open(g) {
   const list = make("dl");
   const row = (name, value) => value && list.append(make("dt", { textContent: name }), make("dd", { textContent: value }));
   row("Played", times(g) + (g.last ? `, last on ${day(g.last)}` : ""));
+  if (played(g)) {
+    const longest = Math.max(...g.sessions.map(s => s.seconds));
+    row("Time", length(played(g)) + (g.sessions.length > 1 ? ` in ${g.sessions.length} sessions, the longest ${length(longest)}` : ""));
+  }
   row("CPU speed", g.mhz ? `${g.mhz} MHz` : "Auto");
   row("Size", size(g.size));
   row("Code", g.code);
@@ -149,11 +155,11 @@ function draw() {
   const shown = (show === "App" ? PSP.games.filter(g => g.kind === "App") : games).filter(g =>
     (show !== "favourite" || g.favourite) && (show !== "new" || !g.started && !hasSave(g)) && (show !== "saved" || hasSave(g)) &&
     (g.title + " " + g.path).toLowerCase().includes(text));
-  shown.sort((a, b) => (sort === "last" ? b.last.localeCompare(a.last) : sort === "title" ? 0 : b[sort] - a[sort]) ||
+  shown.sort((a, b) => (sort === "last" ? b.last.localeCompare(a.last) : sort === "time" ? played(b) - played(a) : sort === "title" ? 0 : b[sort] - a[sort]) ||
     a.title.localeCompare(b.title));
   $("grid").replaceChildren(...shown.map(g => make("button", { onclick: () => open(g) }, cover(g),
     make("div", { className: "title", textContent: (g.favourite ? "★ " : "") + g.title }),
-    make("div", { className: "grey small", textContent: sort === "size" ? size(g.size) : sort === "last" && g.last ? day(g.last) : times(g) }))));
+    make("div", { className: "grey small", textContent: sort === "size" ? size(g.size) : sort === "last" && g.last ? day(g.last) : sort === "time" && played(g) ? length(played(g)) : times(g) }))));
   $("none").hidden = shown.length > 0;
 }
 
@@ -168,11 +174,15 @@ $("made").textContent = "Updated " + day(PSP.made);
 
 const saves = PSP.games.reduce((n, g) => n + g.saves.filter(s => !s.installed).length, 0) + PSP.others.length;
 for (const [n, text] of [[games.length, "games"], [games.filter(g => g.started || hasSave(g)).length, "of them played"],
-    [games.reduce((n, g) => n + g.started, 0), "starts from the launcher"], [saves, "saves"], [PSP.songs, "songs"]])
+    games.some(played) ? [length(games.reduce((n, g) => n + played(g), 0)), "played"] : [games.reduce((n, g) => n + g.started, 0), "starts from the launcher"], [saves, "saves"], [PSP.songs, "songs"]])
   $("facts").append(make("div", {}, make("b", { textContent: n.toLocaleString("en-GB") }), make("span", { className: "grey", textContent: text })));
 
-rows("most", [...games].filter(g => g.started).sort((a, b) => b.started - a.started || b.last.localeCompare(a.last)).slice(0, 6),
-  g => g.started + "×", "Start some games from the launcher and they show up here.");
+// Time says more than starts, once there is some.
+const timed = games.some(played);
+if (timed) $("mostTitle").textContent = "Most played";
+rows("most", games.filter(timed ? played : g => g.started)
+  .sort((a, b) => (timed ? played(b) - played(a) : b.started - a.started) || b.last.localeCompare(a.last)).slice(0, 6),
+  g => timed ? length(played(g)) : g.started + "×", "Start some games from the launcher and they show up here.");
 // A different handful each day, so every game gets its turn.
 const fresh = games.filter(g => !g.started && !hasSave(g)), turn = Math.floor(Date.now() / 864e5) * 6 % (fresh.length || 1);
 rows("untouched", [...fresh.slice(turn), ...fresh.slice(0, turn)].slice(0, 6), g => size(g.size), "You have tried everything!");

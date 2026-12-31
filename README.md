@@ -14,8 +14,10 @@ Stay on a game for a second and the video in its icon plays, with its sound unle
 music is playing.
 
 Early days. It runs from the Memory Stick and does not write to the PSP's
-internal flash. It saves two files in its own folder: `settings.txt`, and
-`history.txt` with favourites and when games were started. A CPU speed you choose
+internal flash. In its own folder it saves `settings.txt`, `history.txt` with
+favourites and when games were started, and `sessions.txt` with how long they were
+played. Time asleep during a game counts too, so sessions over six hours are left
+out, and so are those that end by switching the PSP off. A CPU speed you choose
 for a game becomes a line in ARK's own `PSP/SAVEDATA/ARK_01234/SETTINGS.TXT`; the
 file from before the last change is kept next to it as `SETTINGS.OLD`.
 

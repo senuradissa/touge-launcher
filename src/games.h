@@ -16,6 +16,7 @@ typedef struct {
     int mhz;            /* processor speed, or 0 when the game chooses; see speed.h */
     unsigned started;           /* how many times; see history.h */
     unsigned long long last;    /* when, or 0 */
+    unsigned seconds;           /* played in all; see playtime.h */
     int favourite;
 } Game;
 

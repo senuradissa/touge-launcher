@@ -187,6 +187,25 @@ def add_history(psp, games):
                         if len(last) == 12 else "")
 
 
+def add_sessions(psp, games):
+    """Time played, a line for each session: when it started, seconds, path. The
+    launcher writes a negative number when it could not tell how long it was."""
+    for game in games:
+        game["sessions"] = []
+    try:
+        text = (psp / "PSP/GAME/TougeLauncher/sessions.txt").read_text("utf-8", "replace")
+    except OSError:
+        text = ""
+    paths = {game["path"].lower(): game for game in games}
+    for line in text.splitlines():
+        parts = line.split(" ", 2)
+        game = paths.get(parts[-1].lower())
+        if len(parts) == 3 and game and len(parts[0]) == 12 and parts[1].isdigit() and int(parts[1]):
+            when = parts[0]
+            game["sessions"].append(dict(start=f"{when[:4]}-{when[4:6]}-{when[6:8]}T{when[8:10]}:{when[10:12]}",
+                                         seconds=int(parts[1])))
+
+
 def add_speeds(psp, games):
     """CPU speeds are lines such as "ULUS10041, cpuclock:333, on" in ARK's settings."""
     speeds = {}
@@ -302,6 +321,7 @@ def main():
     print("Reading the games")
     games = find_games(psp, out / "art")
     add_history(psp, games)
+    add_sessions(psp, games)
     add_speeds(psp, games)
     others = add_saves(psp, games)
     print(f"  Found {len(games)}")

@@ -14,6 +14,7 @@
 #include "icons.h"
 #include "music.h"
 #include "music_tab.h"
+#include "playtime.h"
 #include "sound.h"
 #include "ui.h"
 
@@ -200,11 +201,12 @@ static void draw_home(int error) {
     }
     if (count) {
         const Game *g = selected_game();
-        char last[64], about[40], text[112];
+        char last[64], about[40], played[24], text[136];
         draw_text_sliding(LEFT, 84, 440, 1.5f, theme->ink, g->title);
         history_text(g, last, sizeof(last));
         about_text(g, about, sizeof(about));
-        snprintf(text, sizeof(text), "%s. %s", about, last);
+        playtime_text(g, played, sizeof(played));
+        snprintf(text, sizeof(text), "%s. %s%s%s", about, last, played[0] ? ". " : "", played);
         if (error) draw_error(LEFT, 106, error);
         else draw_text(LEFT, 106, .75f, theme->ink, ALIGN_LEFT, text);
     } else {
@@ -277,7 +279,7 @@ static void draw_library(int error) {
         draw_text(ABOUT_X, 258, .7f, theme->ink, ALIGN_LEFT, "○  Back");
         return;
     }
-    char text[64];
+    char text[64], played[24];
     draw_game(current(), ABOUT_X, LIST_Y, ICON_W, ICON_H);
     draw_text_sliding(ABOUT_X, 115, ICON_W, .95f, theme->ink, g->title);
     about_text(g, text, sizeof(text));
@@ -286,9 +288,14 @@ static void draw_library(int error) {
     snprintf(text, sizeof(text), g->started == 1 ? "Started once" : g->started ? "Started %u times"
              : "Never started", g->started);
     draw_text(ABOUT_X, 166, .65f, theme->grey, ALIGN_LEFT, text);
+    playtime_text(g, played, sizeof(played));
+    if (played[0]) {
+        snprintf(text, sizeof(text), "Played for %s", played);
+        draw_text(ABOUT_X, 198, .65f, theme->grey, ALIGN_LEFT, text);
+    }
     history_text(g, text, sizeof(text));
     draw_text(ABOUT_X, 182, .65f, theme->grey, ALIGN_LEFT, text);
-    if (error) draw_error(ABOUT_X, 206, error);
+    if (error) draw_error(ABOUT_X, 216, error);
     draw_text(ABOUT_X, 238, .7f, theme->ink, ALIGN_LEFT, "×  Play      ○  Back");
     draw_text(ABOUT_X, 258, .7f, theme->ink, ALIGN_LEFT,
               g->favourite ? "□  Remove favourite" : "□  Favourite");
