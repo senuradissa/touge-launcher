@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.16)
+project(toshiba_remote C)
+
+add_executable(toshiba_remote src/main.c)
+target_compile_options(toshiba_remote PRIVATE -O2 -Wall -Wextra)
+option(DUMP "Write the signals to a file, for the emulator" OFF)
+if(DUMP)
+    target_compile_definitions(toshiba_remote PRIVATE DUMP)
+endif()
+target_link_libraries(toshiba_remote PRIVATE pspdebug pspdisplay pspge pspctrl pspkubridge)
+create_pbp_file(TARGET toshiba_remote TITLE "Toshiba Remote Test" BUILD_PRX)
