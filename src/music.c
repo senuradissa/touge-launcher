@@ -269,28 +269,41 @@ static int by_folder(const void *a, const void *b) {
     return order ? order : strcasecmp(x->name, y->name);
 }
 
+static int add_track(const char *path, const char *name, int name_length, const char *folder_name) {
+    Track *t = &tracks[track_count];
+    int path_size = strlen(path) + 1;
+
+    if (name_length > 95) name_length = 95;
+    t->path = malloc(path_size + name_length + 1 + strlen(folder_name) + 1);
+    if (!t->path) return -1;
+    t->name = t->path + path_size;
+    t->folder = t->name + name_length + 1;
+    strcpy(t->path, path);
+    memcpy(t->name, name, name_length);
+    t->name[name_length] = 0;
+    strcpy(t->folder, folder_name);
+    t->unplayable = 0;
+    track_count++;
+    return 0;
+}
+
 /* inside is the folder's path within MUSIC. */
 static void scan_folder(const char *path, const char *inside, int depth) {
     int dir = sceIoDopen(path);
     SceIoDirent entry;
+    char full[256], name[64];
 
     if (dir < 0) return;
     memset(&entry, 0, sizeof(entry));
     while (track_count < MAX_TRACKS && sceIoDread(dir, &entry) > 0) {
-        Track *t = &tracks[track_count];
         int length = strlen(entry.d_name);
         if (entry.d_name[0] != '.' &&
-            snprintf(t->path, sizeof(t->path), "%s/%s", path, entry.d_name) < (int)sizeof(t->path)) {
+            snprintf(full, sizeof(full), "%s/%s", path, entry.d_name) < (int)sizeof(full)) {
             if (FIO_S_ISDIR(entry.d_stat.st_mode)) {
-                char deeper[256], name[64];
-                strcpy(deeper, t->path);
                 snprintf(name, sizeof(name), inside[0] ? "%s / %s" : "%s%s", inside, entry.d_name);
-                if (depth) scan_folder(deeper, name, depth - 1);
+                if (depth) scan_folder(full, name, depth - 1);
             } else if (length > 4 && !strcasecmp(entry.d_name + length - 4, ".mp3")) {
-                snprintf(t->name, sizeof(t->name), "%.*s", length - 4, entry.d_name);
-                snprintf(t->folder, sizeof(t->folder), "%s", inside);
-                t->unplayable = 0;
-                track_count++;
+                if (add_track(full, entry.d_name, length - 4, inside) < 0) break;
             }
         }
         memset(&entry, 0, sizeof(entry));
@@ -299,7 +312,7 @@ static void scan_folder(const char *path, const char *inside, int depth) {
 }
 
 void music_scan(void) {
-    track_count = 0;
+    while (track_count) free(tracks[--track_count].path);
     scan_folder("ms0:/MUSIC", "", 2);
     scan_folder("ms0:/PSP/MUSIC", "", 2);
     qsort(tracks, track_count, sizeof(Track), by_folder);

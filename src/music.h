@@ -2,13 +2,13 @@
 #define MUSIC_H
 
 /* Plays the MP3 files in the Memory Stick's MUSIC folder. */
-#define MAX_TRACKS 600
+#define MAX_TRACKS 4000
 #define MAX_FOLDERS 100
 
 typedef struct {
-    char path[256];
-    char name[96];      /* the file's name without .mp3 */
-    char folder[64];    /* inside MUSIC, or empty */
+    char *path;         /* the three share one piece of memory */
+    char *name;         /* the file's name without .mp3 */
+    char *folder;       /* inside MUSIC, or empty */
     int unplayable;     /* tried, and it did not work */
 } Track;
 
