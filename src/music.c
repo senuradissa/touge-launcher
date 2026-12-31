@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "codec.h"
 #include "music.h"
 #include "ui.h"
 
@@ -100,11 +101,7 @@ static int start_decoder(void) {
     if (ready) return 0;
     /* The decoder takes only 44.1 kHz from programs older than system 3.95. */
     sceKernelSetCompiledSdkVersion395(0x03090510);
-    if (sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC) < 0) return -1;
-    if (sceUtilityLoadModule(PSP_MODULE_AV_MP3) < 0) {
-        sceUtilityUnloadModule(PSP_MODULE_AV_AVCODEC);
-        return -1;
-    }
+    if (codec_load(PSP_MODULE_AV_AVCODEC) < 0 || codec_load(PSP_MODULE_AV_MP3) < 0) return -1;
     if (sceMp3InitResource() < 0) return -1;
     ready = 1;
     return 0;

@@ -1,3 +1,4 @@
+#include <malloc.h>
 #include <pspiofilemgr.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,19 +173,21 @@ void games_scan(const char *self) {
     qsort(games, game_count, sizeof(Game), by_kind_then_title);
 }
 
-int game_read_picture(const Game *g, int which, void **png, u32 *size) {
-    static const char *names[] = { "PSP_GAME/ICON0.PNG", "PSP_GAME/PIC1.PNG" };
-    int at_head = which == PICTURE_ICON ? 3 : 6;    /* place in the EBOOT.PBP header */
+int game_read_picture(const Game *g, int which, void **data, u32 *size) {
+    static const char *names[] = { "PSP_GAME/ICON0.PNG", "PSP_GAME/PIC1.PNG", "PSP_GAME/ICON1.PMF",
+                                   "PSP_GAME/SND0.AT3" };
+    static const int places[] = { 3, 6, 4, 7 };     /* in the EBOOT.PBP header */
+    int at_head = places[which];
     int ok = 0;
 
-    *png = NULL;
+    *data = NULL;
     if (g->kind == GAME_DISC) {
         Disc d;
         u32 at;
         if (disc_open(&d, g->path) < 0) return -1;
         if (disc_find(&d, names[which], &at, size) == 0 && *size && *size <= MAX_PICTURE) {
-            *png = malloc(*size);
-            ok = *png && disc_read(&d, *png, at, *size) == 0;
+            *data = memalign(64, *size);
+            ok = *data && disc_read(&d, *data, at, *size) == 0;
         }
         disc_close(&d);
     } else {
@@ -194,9 +197,9 @@ int game_read_picture(const Game *g, int which, void **png, u32 *size) {
         if (sceIoRead(fd, head, sizeof(head)) == sizeof(head) && head[at_head + 1] > head[at_head] &&
             head[at_head + 1] - head[at_head] <= MAX_PICTURE) {
             *size = head[at_head + 1] - head[at_head];
-            *png = malloc(*size);
+            *data = memalign(64, *size);
             sceIoLseek(fd, head[at_head], PSP_SEEK_SET);
-            ok = *png && sceIoRead(fd, *png, *size) == (int)*size;
+            ok = *data && sceIoRead(fd, *data, *size) == (int)*size;
         }
         sceIoClose(fd);
     }

@@ -15,13 +15,15 @@
 #include "sound.h"
 #include "ui.h"
 #include "usb.h"
+#include "video.h"
 
 PSP_MODULE_INFO("TougeLauncher", 0, 0, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
-PSP_HEAP_SIZE_KB(-2048);
+PSP_HEAP_SIZE_KB(-1);                   /* everything but the next line */
+PSP_HEAP_THRESHOLD_SIZE_KB(2048);       /* threads and decoders */
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "0.9"      /* goes up with every build that is handed out */
+#define VERSION "1.0"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -39,8 +41,14 @@ static int on_exit(int a, int b, void *c) {
 
 static int on_power(int count, int info, void *c) {
     (void)count; (void)c;
-    if (info & (PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY)) music_sleep(1);
-    if (info & PSP_POWER_CB_RESUME_COMPLETE) music_sleep(0);
+    if (info & (PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY)) {
+        music_sleep(1);
+        video_sleep(1);
+    }
+    if (info & PSP_POWER_CB_RESUME_COMPLETE) {
+        music_sleep(0);
+        video_sleep(0);
+    }
     return 0;
 }
 
@@ -55,9 +63,11 @@ static int callback_thread(SceSize args, void *argp) {
 static void start_loading(void) {
     icons_start();
     backdrop_start();
+    video_start();
 }
 
 static void stop_loading(void) {
+    video_stop();
     icons_stop();
     backdrop_stop();
 }
@@ -222,12 +232,14 @@ static void draw_frame(int x, int y, int w, int h, int thick, u32 colour) {
 }
 
 /* The looks fill one page, and the sounds are on a second one. */
-enum { SET_STYLE, SET_BACKGROUND, SET_HIGHLIGHT, SET_TEXT, SET_SOUNDS, SET_AUTOPLAY, SET_ROWS };
+enum { SET_STYLE, SET_BACKGROUND, SET_HIGHLIGHT, SET_TEXT, SET_SOUNDS, SET_AUTOPLAY, SET_CLIPS, SET_ROWS };
 #define FIRST_PAGE SET_SOUNDS
 
 static void draw_sound_settings(int row) {
-    static const char *names[] = { "Menu and launch sounds", "Play music at start" };
-    const int on[] = { settings.sounds, settings.autoplay };
+    static const char *names[] = { "Menu and launch sounds", "Play music at start", "Videos in the icons" };
+    static const char *clip_names[CLIPS] = { "Off", "Silent", "With sound" };
+    const char *values[] = { settings.sounds ? "On" : "Off", settings.autoplay ? "On" : "Off",
+                             clip_names[settings.clips] };
 
     gfx_begin(theme->paper);
     draw_text(LEFT, 26, 1.0f, theme->ink, ALIGN_LEFT, "Settings");
@@ -236,7 +248,7 @@ static void draw_sound_settings(int row) {
         int y = 46 + i * 32, here = i == row - FIRST_PAGE;
         if (here) draw_rect(0, y, SCREEN_W, 32, theme->tile);
         draw_text(LEFT, y + 21, .8f, here ? theme->ink : theme->grey, ALIGN_LEFT, names[i]);
-        draw_text(448, y + 21, .8f, theme->ink, ALIGN_RIGHT, on[i] ? "On" : "Off");
+        draw_text(448, y + 21, .8f, theme->ink, ALIGN_RIGHT, values[i]);
     }
     draw_text(LEFT, 262, .7f, theme->ink, ALIGN_LEFT, "Left / Right  Change      O  Done");
     gfx_end();
@@ -252,7 +264,7 @@ static void draw_settings(int row) {
     }
     gfx_begin(theme->paper);
     draw_text(LEFT, 26, 1.0f, theme->ink, ALIGN_LEFT, "Settings");
-    draw_text(448, 26, .7f, theme->grey, ALIGN_RIGHT, "1 of 2, sound is below");
+    draw_text(448, 26, .7f, theme->grey, ALIGN_RIGHT, "1 of 2, sound and video are below");
 
     for (int i = 0; i < FIRST_PAGE; i++) {
         int y = i ? 146 + (i - 1) * 32 : 40, h = i ? 32 : 104;
@@ -285,8 +297,8 @@ static void draw_settings(int row) {
 
 static void settings_screen(void) {
     int *values[SET_ROWS] = { &settings.style, &settings.background, &settings.highlight, &settings.text,
-                              &settings.sounds, &settings.autoplay };
-    static const int counts[SET_ROWS] = { STYLES, BACKGROUNDS, HIGHLIGHTS, TEXTS, 2, 2 };
+                              &settings.sounds, &settings.autoplay, &settings.clips };
+    static const int counts[SET_ROWS] = { STYLES, BACKGROUNDS, HIGHLIGHTS, TEXTS, 2, 2, CLIPS };
     unsigned before = ~0u;
     int row = 0, old_style = settings.style;
 
@@ -311,6 +323,7 @@ static void settings_screen(void) {
 }
 
 static int start_game(Game *g, int use_eboot) {
+    video_want(-1);
     if (!style()->launch(g)) return 0;
     stop_loading();
     music_hold();
@@ -392,6 +405,7 @@ int main(int argc, char *argv[]) {
         if (pressed & PSP_CTRL_SELECT) next_background();
         if (pressed & PSP_CTRL_START) {
             sound_play(SOUND_CHOOSE);
+            video_want(-1);
             Game *g = style()->game();
             int item = menu();
             if (item == MENU_USB) usb_screen(self, argc > 0 ? argv[0] : self);
@@ -407,6 +421,8 @@ int main(int argc, char *argv[]) {
             before = ~0u;   /* ignore buttons still held from the animation */
         }
 
+        const Game *g = style()->game();
+        video_want(g ? g - games : -1);
         gfx_begin(theme->paper);
         style()->draw(error);
         gfx_end();

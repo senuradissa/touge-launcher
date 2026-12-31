@@ -13,6 +13,7 @@ extern const Theme *theme;
 
 enum { STYLE_TOUGE, STYLE_SHELF, STYLES };
 enum { NIGHT, DAY, BACKGROUNDS };
+enum { CLIPS_OFF, CLIPS_SILENT, CLIPS_SOUND, CLIPS };
 #define HIGHLIGHTS 8
 #define TEXTS 6
 
@@ -21,6 +22,7 @@ typedef struct {
     int sounds;         /* menu and launch sounds */
     int autoplay;       /* music starts with the launcher */
     int shuffle;
+    int clips;          /* videos in the icons */
 } Settings;
 extern Settings settings;
 

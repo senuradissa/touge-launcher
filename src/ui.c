@@ -5,6 +5,7 @@
 #include "icons.h"
 #include "sound.h"
 #include "ui.h"
+#include "video.h"
 
 #define SETTINGS "settings.txt"
 
@@ -29,7 +30,7 @@ static const struct { const char *name; u32 colour[BACKGROUNDS]; } texts[TEXTS] 
     { "Rose", { RGB(0xFFD0DC), RGB(0x5A1638) } }, { "Amber", { RGB(0xFFC46B), RGB(0x703600) } },
 };
 
-Settings settings = { .sounds = 1 };
+Settings settings = { .sounds = 1, .clips = CLIPS_SOUND };
 static Theme now;
 const Theme *theme = &now;
 volatile int running = 1;
@@ -57,6 +58,7 @@ void settings_load(void) {
         else if (sscanf(line, "text=%d", &n) == 1) settings.text = within(n, TEXTS);
         else if (sscanf(line, "sounds=%d", &n) == 1) settings.sounds = !!n;
         else if (sscanf(line, "autoplay=%d", &n) == 1) settings.autoplay = !!n;
+        else if (sscanf(line, "clips=%d", &n) == 1) settings.clips = within(n, CLIPS);
         else if (sscanf(line, "shuffle=%d", &n) == 1) settings.shuffle = !!n;
     }
     if (f) fclose(f);
@@ -69,8 +71,8 @@ void settings_save(void) {
     if (!f) return;
     fprintf(f, "style=%d\nbackground=%d\nhighlight=%d\ntext=%d\n", settings.style,
             settings.background, settings.highlight, settings.text);
-    fprintf(f, "sounds=%d\nautoplay=%d\nshuffle=%d\n", settings.sounds, settings.autoplay,
-            settings.shuffle);
+    fprintf(f, "sounds=%d\nautoplay=%d\nshuffle=%d\nclips=%d\n", settings.sounds, settings.autoplay,
+            settings.shuffle, settings.clips);
     fclose(f);
 }
 
@@ -98,7 +100,7 @@ void clock_text(char out[8]) {
 
 void draw_game(int game, int x, int y, int w, int h) {
     int missing;
-    const Image *icon = icons_get(game, &missing);
+    const Image *clip = video_frame(game), *icon = clip ? clip : icons_get(game, &missing);
 
     if (icon) {
         draw_scaled(icon, x, y, w, h);

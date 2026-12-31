@@ -10,6 +10,9 @@ A game launcher for the PSP, with two looks to choose from:
 Both play your own MP3 files, from the `MUSIC` folder at the top level of the
 Memory Stick. Folders inside it are shown as folders.
 
+Stay on a game for a second and the video in its icon plays, with its sound unless
+music is playing.
+
 Early days. It runs from the Memory Stick and does not write to the PSP's
 internal flash. It saves two files in its own folder: `settings.txt`, and
 `history.txt` with favourites and when games were started.
@@ -63,7 +66,7 @@ To get the PSP menu back, hold Select while the PSP starts.
 - [x] Launch animation
 - [x] Second style with a library
 - [x] Sounds, music and rev counter
-- [ ] Icon videos
+- [x] Icon videos
 
 ## Credits
 

@@ -23,9 +23,10 @@ extern int game_count;
 /* Fills the list from the Memory Stick. self is this app's own path. */
 void games_scan(const char *self);
 
-enum { PICTURE_ICON, PICTURE_BACKDROP };
-/* Reads a game's picture as PNG data, which the caller frees. Returns 0 if found. */
-int game_read_picture(const Game *g, int which, void **png, u32 *size);
+enum { PICTURE_ICON, PICTURE_BACKDROP, PICTURE_CLIP, PICTURE_SOUND };
+/* Reads one of the files a game shows itself with: a PNG, or the PMF video and AT3
+ * sound. The caller frees it. Returns 0 if found. */
+int game_read_picture(const Game *g, int which, void **data, u32 *size);
 
 const char *game_kind_name(GameKind kind);
 
