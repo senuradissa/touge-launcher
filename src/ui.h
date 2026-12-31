@@ -16,7 +16,12 @@ enum { NIGHT, DAY, BACKGROUNDS };
 #define HIGHLIGHTS 8
 #define TEXTS 6
 
-typedef struct { int style, background, highlight, text; } Settings;
+typedef struct {
+    int style, background, highlight, text;
+    int sounds;         /* menu and launch sounds */
+    int autoplay;       /* music starts with the launcher */
+    int shuffle;
+} Settings;
 extern Settings settings;
 
 void settings_load(void);
@@ -48,5 +53,7 @@ float clamp(float v, float low, float high);
 void clock_text(char out[8]);
 void draw_game(int game, int x, int y, int w, int h);
 unsigned new_buttons(unsigned *before);
+/* Moves through a menu with Up and Down. */
+void menu_move(unsigned pressed, int *at, int count);
 
 #endif

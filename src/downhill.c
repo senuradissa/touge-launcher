@@ -3,7 +3,10 @@
 #include <pspkernel.h>
 
 #include "downhill.h"
+#include "engine.h"
+#include "music.h"
 #include "route.h"
+#include "sound.h"
 
 #define LENGTH 5000000.0f   /* microseconds */
 #define DEGREES (3.14159265f / 180)
@@ -13,7 +16,7 @@
 #define CAR_Y 135
 #define SCALE (340 / 1280.0f)
 
-static Image night, bigcar, popup, beam, mountain, lights;
+static Image night, bigcar, popup, beam, mountain, lights, tacho;
 static const Image *wheel;
 static volatile int loaded;
 static SceUID thread = -1;
@@ -48,7 +51,8 @@ static int loader(SceSize args, void *argp) {
              image_load(&popup, "assets/popup.png") == 0 &&
              image_load(&beam, "assets/beam.png") == 0 &&
              image_load(&mountain, "assets/mountain.png") == 0 &&
-             image_load(&lights, "assets/lights.png") == 0;
+             image_load(&lights, "assets/lights.png") == 0 &&
+             image_load(&tacho, "assets/tacho.png") == 0;
     return 0;
 }
 
@@ -93,6 +97,20 @@ static void draw_mountain(float t) {
     draw_sprite(&lights, now[0], now[1], lights.w * s, lights.h * s, now[2], alpha);
 }
 
+/* The rev counter follows the same curve the engine sound was made from. */
+static void draw_tacho(float t) {
+    float at = t * (ENGINE_POINTS - 1);
+    int i = at < ENGINE_POINTS - 2 ? (int)at : ENGINE_POINTS - 2;
+    float rpm = engine_rpm[i] + (engine_rpm[i + 1] - engine_rpm[i]) * (at - i);
+    float turn = (135 + 270 * rpm / 8000) * DEGREES, c = cosf(turn), s = sinf(turn);
+    const float x = 426, y = 54;
+    float needle[8] = { x - 7 * c - 1.6f * s, y - 7 * s + 1.6f * c, x + 33 * c - .5f * s, y + 33 * s + .5f * c,
+                        x + 33 * c + .5f * s, y + 33 * s - .5f * c, x - 7 * c + 1.6f * s, y - 7 * s - 1.6f * c };
+
+    draw_image(&tacho, (int)x - 42, (int)y - 42);
+    draw_quad(needle, RGB(0xFF4A3D));
+}
+
 void downhill_wait(void) {
     if (thread < 0) return;
     sceKernelWaitThreadEnd(thread, NULL);
@@ -103,29 +121,46 @@ void downhill_wait(void) {
 int downhill_play(const char *title, volatile int *running) {
     unsigned before = ~0u;
 
+    int fading = 0;
+
     downhill_wait();
 
     /* Goes by the clock, so it lasts as long even if a frame is slow. */
+    sound_play(SOUND_LAUNCH);
     SceInt64 start = sceKernelGetSystemTimeWide();
     for (float t = 0; loaded && t < 1; t = (sceKernelGetSystemTimeWide() - start) / LENGTH) {
         SceCtrlData pad;
         sceCtrlPeekBufferPositive(&pad, 1);
         unsigned pressed = pad.Buttons & ~before;
         before = pad.Buttons;
-        if (!*running || (pressed & PSP_CTRL_CIRCLE)) return 0;
-        if (pressed & PSP_CTRL_CROSS) break;
+        if (!*running || (pressed & PSP_CTRL_CIRCLE)) {
+            sound_stop(SOUND_LAUNCH);
+            sound_play(SOUND_BACK);
+            music_fade(0, .5f);
+            return 0;
+        }
+        if (pressed & PSP_CTRL_CROSS) {
+            sound_stop(SOUND_LAUNCH);
+            break;
+        }
+        if (t > .8f && !fading) {
+            music_fade(1, .9f);
+            fading = 1;
+        }
 
         gfx_begin(RGB(0x0B1016));
         if (t < .37f) draw_start(t);
         if (t > .33f) draw_mountain(t);
+        draw_tacho(t);
         draw_rect(0, 0, SCREEN_W, SCREEN_H, (u32)(FOLLOW(black, t) * 255) << 24);
-        draw_text_sliding(32, 34, 416, 1.1f, RGB(0xFFFFFF), title);
+        draw_text_sliding(32, 34, 336, 1.1f, RGB(0xFFFFFF), title);
         draw_text(32, 54, .7f, RGB(0xC3C7CC), ALIGN_LEFT, "X  Skip      O  Back");
         gfx_end();
     }
 
     /* Stay black while ARK loads the game. */
-    for (int i = 0; i < 2; i++) {
+    if (!fading) music_fade(1, .3f);
+    for (int i = 0; i < (fading ? 2 : 20); i++) {
         gfx_begin(RGB(0x000000));
         gfx_end();
     }

@@ -12,6 +12,9 @@
 #include "backdrop.h"
 #include "history.h"
 #include "icons.h"
+#include "music.h"
+#include "music_tab.h"
+#include "sound.h"
 #include "ui.h"
 
 #define LEFT 20
@@ -29,11 +32,11 @@
 #define ROWS 6
 #define ABOUT_X 324
 
-enum { RECENT, ALL, FAVOURITES, PSP_GAMES, PS1_GAMES, APPS };
-static const char *group_names[] = { "Recent", "All", "Favourites", "PSP", "PS1", "Apps" };
-static const int tabs[] = { RECENT, PSP_GAMES, PS1_GAMES, APPS };
+enum { RECENT, ALL, FAVOURITES, PSP_GAMES, PS1_GAMES, APPS, MUSIC };
+static const char *group_names[] = { "Recent", "All", "Favourites", "PSP", "PS1", "Apps", "Music" };
+static const int tabs[] = { RECENT, PSP_GAMES, PS1_GAMES, APPS, MUSIC };
 static const int categories[] = { ALL, FAVOURITES, PSP_GAMES, PS1_GAMES, APPS };
-#define TABS 4
+#define TABS 5
 #define CATEGORIES 5
 
 static int in_library, tab, category;
@@ -48,6 +51,7 @@ static int belongs(const Game *g, int group) {
     case PSP_GAMES: return g->kind == GAME_DISC || g->kind == GAME_STORE;
     case PS1_GAMES: return g->kind == GAME_PS1;
     case APPS: return g->kind == GAME_HOMEBREW;
+    case MUSIC: return 0;
     default: return 1;
     }
 }
@@ -89,6 +93,10 @@ static void fill(int game, int place) {
     backdrop_want(count ? list[selected] : -1);
 }
 
+static int in_music(void) {
+    return !in_library && tabs[tab] == MUSIC;
+}
+
 static int current(void) {
     return count ? list[selected] : -1;
 }
@@ -114,24 +122,36 @@ static int update(unsigned pressed, unsigned move) {
         if (in_library) category = (category + turn + CATEGORIES) % CATEGORIES;
         else tab = (tab + turn + TABS) % TABS;
         fill(-1, 0);
+        sound_play(SOUND_MOVE);
     }
+    int old = selected;
     if (!in_library && (pressed & PSP_CTRL_TRIANGLE)) {
         in_library = 1;
         category = 0;
         fill(current(), 0);
+        sound_play(SOUND_CHOOSE);
+        return 0;
     } else if (in_library && (pressed & PSP_CTRL_CIRCLE)) {
         in_library = 0;
         tab = 0;
         fill(current(), 0);
+        old = selected;
+        sound_play(SOUND_BACK);
     } else if (in_library && (pressed & PSP_CTRL_SQUARE) && count) {
         Game *g = selected_game();
         g->favourite = !g->favourite;
         history_save();
         fill(current(), selected);
+        old = selected;
+        sound_play(SOUND_CHOOSE);
+    } else if (in_music()) {
+        if (!turn) music_tab_update(pressed, move);
+        return 0;
     }
 
     if ((move & back) && selected > 0) selected--;
     if ((move & on) && selected < count - 1) selected++;
+    if (selected != old) sound_play(SOUND_MOVE);
     icons_focus(selected);
     backdrop_want(current());
     at += (selected - at) * .2f;
@@ -161,7 +181,7 @@ static void draw_error(float x, float y, int error) {
 static void draw_home(int error) {
     float x = LEFT;
 
-    backdrop_draw(SCREEN_H);
+    if (!in_music()) backdrop_draw(SCREEN_H);
     for (int i = 0; i < TABS; i++) {
         float end = draw_text(x, 23, .8f, theme->ink, ALIGN_LEFT, group_names[tabs[i]]);
         if (i == tab) draw_rect((int)x, 28, (int)(end - x), 2, theme->highlight);
@@ -169,6 +189,13 @@ static void draw_home(int error) {
     }
     draw_status();
 
+    if (in_music()) {
+        music_tab_draw(LEFT, 42, 440, 7, 440);
+        draw_text(LEFT, 258, .7f, theme->ink, ALIGN_LEFT, settings.shuffle
+                  ? "×  Play / Pause      ← →  Skip      □  Shuffle is on"
+                  : "×  Play / Pause      ← →  Skip      □  Shuffle is off");
+        return;
+    }
     if (count) {
         const Game *g = selected_game();
         char last[64], text[96];
@@ -276,8 +303,14 @@ static void draw_loading(void) {
 static int launch(const Game *g) {
     unsigned before = ~0u;
 
+    sound_play(SOUND_CHOOSE);
+    music_fade(1, .7f);
     for (int i = 0; i < 50; i++) {
-        if (!running || (new_buttons(&before) & PSP_CTRL_CIRCLE)) return 0;
+        if (!running || (new_buttons(&before) & PSP_CTRL_CIRCLE)) {
+            sound_play(SOUND_BACK);
+            music_fade(0, .5f);
+            return 0;
+        }
         gfx_begin(theme->paper);
         backdrop_draw(SCREEN_H);
         draw_text_sliding(LEFT, 124, 440, 1.5f, theme->ink, g->title);

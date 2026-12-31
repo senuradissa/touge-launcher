@@ -1,6 +1,6 @@
 """Draws the launcher's images as PNG files, using Microsoft Edge or Chrome.
 
-    python art/render.py [path to browser]
+    python art/render.py [path to browser] [names of the images to draw]
 
 The car is drawn from a photo by Tokumeigakarinoaoshima (see README, Credits).
 """
@@ -70,6 +70,23 @@ def road(sky, top):
 <path d="M0 530 H960" stroke="#d9dad5" stroke-width="4" stroke-dasharray="74 52"/></svg>'''
 
 
+def tacho():
+    """The rev counter's face, 0 to 8 thousand over 270 degrees. The needle is
+    drawn by the launcher."""
+    def at(rpm, radius):
+        a = math.radians(135 + 270 * rpm / 8)
+        return f"{84 + radius * math.cos(a):.1f} {84 + radius * math.sin(a):.1f}"
+    marks = "".join(f'<path d="M{at(i / 2, 74)} L{at(i / 2, 60 if i % 2 == 0 else 67)}" '
+                    f'stroke="{"#ff4a3d" if i >= 15 else "#e6e7e3"}" stroke-width="{4 if i % 2 == 0 else 2.5}"/>'
+                    for i in range(17))
+    numbers = "".join('<text x="{}" y="{}" dy="6.5">{}</text>'.format(*at(i, 46).split(), i) for i in range(9))
+    return f'''<svg width="84" height="84" viewBox="0 0 168 168" style="display:block">
+<circle cx="84" cy="84" r="81" fill="#0b0e11" fill-opacity=".86" stroke="#8b9298" stroke-width="3"/>
+<path d="M{at(7.5, 74)} A74 74 0 0 1 {at(8, 74)}" fill="none" stroke="#ff4a3d" stroke-width="5"/>{marks}
+<g fill="#e6e7e3" font-family="Arial" font-weight="700" font-size="18" text-anchor="middle">{numbers}</g>
+<text x="84" y="142" fill="#9ba1a8" font-family="Arial" font-size="12" text-anchor="middle">x1000</text></svg>'''
+
+
 def images():
     svg = car(165, False)
     wheels = re.findall(r"<g>.*?</g>", svg, re.S)
@@ -91,6 +108,7 @@ def images():
     yield "popup", 72, 72, ('<svg width="72" height="72" viewBox="968.5 304.5 271 271" '
                             f'style="display:block">{popup}</svg>')
     yield "beam", 136, 98, BEAM
+    yield "tacho", 84, 84, tacho()
     scene, lights = mountain(ridge)
     yield "mountain", 480, 272, scene
     yield "lights", 200, 120, lights
@@ -103,11 +121,14 @@ def images():
 
 
 def main():
-    browser = sys.argv[1] if len(sys.argv) > 1 else next(b for b in BROWSERS if os.path.exists(b))
+    names = [a for a in sys.argv[1:] if not os.path.exists(a)]
+    browser = next(b for b in sys.argv[1:] + BROWSERS if os.path.exists(b))
     (ROOT / "assets").mkdir(exist_ok=True)
     write_route(ROOT / "src/route.h")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for name, w, h, html in images():
+            if names and name not in names:
+                continue
             page, png = Path(tmp) / f"{name}.html", Path(tmp) / f"{name}.png"
             # Browsers have a minimum window size, so draw in a corner and crop there.
             page.write_text(f'<!doctype html><meta charset="utf-8">{FONT}<style>html,body{{margin:0;'

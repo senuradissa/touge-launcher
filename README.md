@@ -7,6 +7,9 @@ A game launcher for the PSP, with two looks to choose from:
 - **Shelf**, a row of games over their own artwork, plus a library with
   favourites and play history.
 
+Both play your own MP3 files, from the `MUSIC` folder at the top level of the
+Memory Stick.
+
 Early days. It runs from the Memory Stick and does not write to the PSP's
 internal flash. It saves two files in its own folder: `settings.txt`, and
 `history.txt` with favourites and when games were started.
@@ -24,7 +27,8 @@ Copy the `PSP` folder from `dist` to the top level of the Memory Stick, then
 open Touge Launcher from Game > Memory Stick.
 
 The images in `assets` and `ICON0.PNG` are made by `python art/render.py`, which
-needs Microsoft Edge or Chrome.
+needs Microsoft Edge or Chrome. The sounds and the rev counter's curve are made by
+`python art/sounds.py`.
 
 ## Start it with the PSP
 
@@ -41,7 +45,8 @@ To get the PSP menu back, hold Select while the PSP starts.
 ## Controls
 
 - Left / Right: choose (hold to go faster)
-- L / R: switch between games and apps, or between lists
+- L / R: switch between games, apps and music, or between lists
+- Music: Up / Down choose, X plays or pauses, Left / Right skip, Square shuffles
 - X: start (X again skips the animation, O goes back)
 - Start > Show speed, or L and R together: show frames per second, and the
   milliseconds taken by the program + the graphics chip
@@ -57,8 +62,8 @@ To get the PSP menu back, hold Select while the PSP starts.
 - [x] Touge home screen
 - [x] Launch animation
 - [x] Second style with a library
+- [x] Sounds, music and rev counter
 - [ ] Icon videos
-- [ ] Sounds, music and rev counter
 
 ## Credits
 

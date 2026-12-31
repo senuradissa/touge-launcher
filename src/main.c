@@ -10,15 +10,17 @@
 #include "history.h"
 #include "icons.h"
 #include "launch.h"
+#include "music.h"
+#include "sound.h"
 #include "ui.h"
 #include "usb.h"
 
 PSP_MODULE_INFO("TougeLauncher", 0, 0, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
-PSP_HEAP_SIZE_KB(-1024);
+PSP_HEAP_SIZE_KB(-2048);
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "0.5"      /* goes up with every build that is handed out */
+#define VERSION "0.6"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -51,10 +53,11 @@ static void stop_loading(void) {
     backdrop_stop();
 }
 
-/* Loading must be stopped. */
+/* Loading must be stopped and music held. */
 static void find_games(const char *self) {
     games_scan(self);
     history_load();
+    music_scan();
     icons_forget();
     backdrop_forget();
     style()->open();
@@ -111,6 +114,7 @@ static void usb_screen(const char *self, const char *program) {
     /* The computer owns the Memory Stick now, so nothing here may use it. */
     stop_loading();
     downhill_wait();
+    music_hold();
     file_stamp(program, &old);
     int error = usb_start();
     if (error < 0) {
@@ -138,6 +142,7 @@ static void usb_screen(const char *self, const char *program) {
         }
         find_games(self);
     }
+    music_release();
     start_loading();
 }
 
@@ -154,6 +159,7 @@ static void psp_menu_screen(int starts_itself) {
                      "until the PSP menu appears.", "O  Back");
     }
     stop_loading();
+    music_hold();
     sctrlKernelExitVSH(NULL);
 }
 
@@ -176,10 +182,15 @@ static int menu(void) {
 
     while (running) {
         unsigned pressed = new_buttons(&before);
-        if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) return -1;
-        if (pressed & PSP_CTRL_UP) at = (at + MENU_ITEMS - 1) % MENU_ITEMS;
-        if (pressed & PSP_CTRL_DOWN) at = (at + 1) % MENU_ITEMS;
-        if (pressed & PSP_CTRL_CROSS) return at;
+        if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
+            sound_play(SOUND_BACK);
+            return -1;
+        }
+        menu_move(pressed, &at, MENU_ITEMS);
+        if (pressed & PSP_CTRL_CROSS) {
+            sound_play(SOUND_CHOOSE);
+            return at;
+        }
 
         draw_with_panel();
         for (int i = 0; i < MENU_ITEMS; i++) {
@@ -201,16 +212,40 @@ static void draw_frame(int x, int y, int w, int h, int thick, u32 colour) {
     draw_rect(x + w, y, thick, h, colour);
 }
 
-enum { SET_STYLE, SET_BACKGROUND, SET_HIGHLIGHT, SET_TEXT, SET_ROWS };
+/* The looks fill one page, and the sounds are on a second one. */
+enum { SET_STYLE, SET_BACKGROUND, SET_HIGHLIGHT, SET_TEXT, SET_SOUNDS, SET_AUTOPLAY, SET_ROWS };
+#define FIRST_PAGE SET_SOUNDS
 
-static void draw_settings(int row) {
-    static const char *names[SET_ROWS] = { "Launcher", "Colours", "Highlight", "Text" };
-    static const char *style_names[STYLES] = { "Touge", "Shelf" };
+static void draw_sound_settings(int row) {
+    static const char *names[] = { "Menu and launch sounds", "Play music at start" };
+    const int on[] = { settings.sounds, settings.autoplay };
 
     gfx_begin(theme->paper);
     draw_text(LEFT, 26, 1.0f, theme->ink, ALIGN_LEFT, "Settings");
+    draw_text(448, 26, .7f, theme->grey, ALIGN_RIGHT, "2 of 2");
+    for (int i = 0; i < SET_ROWS - FIRST_PAGE; i++) {
+        int y = 46 + i * 32, here = i == row - FIRST_PAGE;
+        if (here) draw_rect(0, y, SCREEN_W, 32, theme->tile);
+        draw_text(LEFT, y + 21, .8f, here ? theme->ink : theme->grey, ALIGN_LEFT, names[i]);
+        draw_text(448, y + 21, .8f, theme->ink, ALIGN_RIGHT, on[i] ? "On" : "Off");
+    }
+    draw_text(LEFT, 262, .7f, theme->ink, ALIGN_LEFT, "Left / Right  Change      O  Done");
+    gfx_end();
+}
 
-    for (int i = 0; i < SET_ROWS; i++) {
+static void draw_settings(int row) {
+    static const char *names[FIRST_PAGE] = { "Launcher", "Colours", "Highlight", "Text" };
+    static const char *style_names[STYLES] = { "Touge", "Shelf" };
+
+    if (row >= FIRST_PAGE) {
+        draw_sound_settings(row);
+        return;
+    }
+    gfx_begin(theme->paper);
+    draw_text(LEFT, 26, 1.0f, theme->ink, ALIGN_LEFT, "Settings");
+    draw_text(448, 26, .7f, theme->grey, ALIGN_RIGHT, "1 of 2, sound is below");
+
+    for (int i = 0; i < FIRST_PAGE; i++) {
         int y = i ? 146 + (i - 1) * 32 : 40, h = i ? 32 : 104;
         if (i == row) draw_rect(0, y, SCREEN_W, h, theme->tile);
         draw_text(LEFT, i ? y + 21 : y + 20, .8f, i == row ? theme->ink : theme->grey, ALIGN_LEFT,
@@ -240,8 +275,9 @@ static void draw_settings(int row) {
 }
 
 static void settings_screen(void) {
-    int *values[SET_ROWS] = { &settings.style, &settings.background, &settings.highlight, &settings.text };
-    static const int counts[SET_ROWS] = { STYLES, BACKGROUNDS, HIGHLIGHTS, TEXTS };
+    int *values[SET_ROWS] = { &settings.style, &settings.background, &settings.highlight, &settings.text,
+                              &settings.sounds, &settings.autoplay };
+    static const int counts[SET_ROWS] = { STYLES, BACKGROUNDS, HIGHLIGHTS, TEXTS, 2, 2 };
     unsigned before = ~0u;
     int row = 0, old_style = settings.style;
 
@@ -249,13 +285,14 @@ static void settings_screen(void) {
     while (running) {
         unsigned pressed = new_buttons(&before);
         if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) break;
-        if (pressed & PSP_CTRL_UP) row = (row + SET_ROWS - 1) % SET_ROWS;
-        if (pressed & PSP_CTRL_DOWN) row = (row + 1) % SET_ROWS;
+        menu_move(pressed, &row, SET_ROWS);
         int step = !!(pressed & (PSP_CTRL_RIGHT | PSP_CTRL_CROSS)) - !!(pressed & PSP_CTRL_LEFT);
         *values[row] = (*values[row] + step + counts[row]) % counts[row];
         settings_apply();
+        if (step) sound_play(SOUND_MOVE);
         draw_settings(row);
     }
+    sound_play(SOUND_BACK);
     settings_save();
     if (settings.style != old_style) {
         stop_loading();
@@ -267,6 +304,7 @@ static void settings_screen(void) {
 static int start_game(Game *g, int use_eboot) {
     if (!style()->launch(g)) return 0;
     stop_loading();
+    music_hold();
 
     unsigned started = g->started;
     unsigned long long last = g->last;
@@ -278,6 +316,7 @@ static int start_game(Game *g, int use_eboot) {
     g->started = started;
     g->last = last;
     history_save();
+    music_release();
     start_loading();
     return error;
 }
@@ -290,7 +329,10 @@ static void details_screen(Game *g) {
     game_describe(g, text, sizeof(text));
     while (running) {
         unsigned pressed = new_buttons(&before);
-        if (pressed & PSP_CTRL_CIRCLE) return;
+        if (pressed & PSP_CTRL_CIRCLE) {
+            sound_play(SOUND_BACK);
+            return;
+        }
         if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_TRIANGLE)) {
             error = start_game(g, pressed & PSP_CTRL_TRIANGLE);
             before = ~0u;
@@ -317,6 +359,7 @@ int main(int argc, char *argv[]) {
 
     gfx_init();
     settings_load();
+    sound_start();
     style()->load();
     for (int i = 0; i < 2; i++) {
         gfx_begin(theme->paper);
@@ -325,6 +368,8 @@ int main(int argc, char *argv[]) {
     }
     find_games(self);
     start_loading();
+    if (settings.autoplay && track_count)
+        music_play(settings.shuffle ? sceKernelGetSystemTimeLow() / 7 % track_count : 0);
 
     while (running) {
         unsigned last = before, pressed = new_buttons(&before), move = pressed;
@@ -337,6 +382,7 @@ int main(int argc, char *argv[]) {
         if ((before & SHOULDERS) == SHOULDERS && (last & SHOULDERS) != SHOULDERS) gfx_toggle_speed();
         if (pressed & PSP_CTRL_SELECT) next_background();
         if (pressed & PSP_CTRL_START) {
+            sound_play(SOUND_CHOOSE);
             Game *g = style()->game();
             int item = menu();
             if (item == MENU_USB) usb_screen(self, argc > 0 ? argv[0] : self);
@@ -358,6 +404,7 @@ int main(int argc, char *argv[]) {
     }
 
     stop_loading();
+    music_hold();
     gfx_shutdown();
     sceKernelExitGame();
     return 0;

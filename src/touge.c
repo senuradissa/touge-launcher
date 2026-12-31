@@ -7,6 +7,8 @@
 #include "backdrop.h"
 #include "downhill.h"
 #include "icons.h"
+#include "music_tab.h"
+#include "sound.h"
 #include "ui.h"
 
 /* The shelf: the selected game is full size, the rest are smaller. */
@@ -31,7 +33,9 @@ typedef struct {
     float at;           /* where the shelf has scrolled to */
 } Section;
 
-static Section sections[2] = { { .name = "Games" }, { .name = "Apps" } };
+/* Music has no games in it, and is drawn by music_tab. */
+enum { GAMES, APPS, MUSIC, SECTIONS };
+static Section sections[SECTIONS] = { { .name = "Games" }, { .name = "Apps" }, { .name = "Music" } };
 static int current;
 
 static void load(void) {
@@ -63,11 +67,22 @@ static Game *selected_game(void) {
 }
 
 static int update(unsigned pressed, unsigned move) {
-    if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) current = !current;
+    int turn = !!(pressed & PSP_CTRL_RTRIGGER) - !!(pressed & PSP_CTRL_LTRIGGER);
+    if (turn) {
+        current = (current + turn + SECTIONS) % SECTIONS;
+        sound_play(SOUND_MOVE);
+    }
 
     Section *s = &sections[current];
+    if (current == MUSIC) {
+        if (!turn) music_tab_update(pressed, move);
+        s->at += (music_tab_at() - s->at) * .18f;
+        return 0;
+    }
+    int old = s->selected;
     if ((move & PSP_CTRL_LEFT) && s->selected > 0) s->selected--;
     if ((move & PSP_CTRL_RIGHT) && s->selected < s->count - 1) s->selected++;
+    if (s->selected != old) sound_play(SOUND_MOVE);
     icons_focus(s->first + s->selected);
     backdrop_want(s->count ? s->first + s->selected : -1);
     s->at += (s->selected - s->at) * .18f;
@@ -93,10 +108,10 @@ static void draw_status(void) {
 static void draw(int error) {
     Section *s = &sections[current];
 
-    backdrop_draw(ROAD_Y);
+    if (current != MUSIC) backdrop_draw(ROAD_Y);
 
     float tab_x = SHELF_X;
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < SECTIONS; i++)
         tab_x = draw_text(tab_x, 25, .85f, i == current ? theme->ink : theme->grey, ALIGN_LEFT,
                           sections[i].name) + 16;
     draw_status();
@@ -114,7 +129,9 @@ static void draw(int error) {
         draw_game(s->first + i, (int)floorf(x + .5f), SHELF_Y + (ICON_H - h) / 2, w, h);
     }
 
-    if (s->count) {
+    if (current == MUSIC) {
+        music_tab_draw(SHELF_X, 38, 416, 4, 312);
+    } else if (s->count) {
         const Game *g = &games[s->first + s->selected];
         draw_text_sliding(SHELF_X, 142, 312, 1.1f, theme->ink, g->title);
         if (error) {
@@ -126,12 +143,13 @@ static void draw(int error) {
         }
     } else {
         draw_text(SHELF_X, 90, .8f, theme->grey, ALIGN_LEFT,
-                  current ? "No apps in PSP/GAME" : "No games in the ISO or PSP/GAME folders");
+                  current == APPS ? "No apps in PSP/GAME" : "No games in the ISO or PSP/GAME folders");
     }
     draw_tinted(&sign, 358, 126, theme->ink);
 
     /* The car drives along as the list scrolls. */
-    float along = s->count > 1 ? clamp(s->at / (s->count - 1), 0, 1) * CAR_TRAVEL : 0;
+    float along = CAR_TRAVEL * (current == MUSIC ? s->at
+                                : s->count > 1 ? clamp(s->at / (s->count - 1), 0, 1) : 0);
     int x = CAR_START + (int)(along + .5f);
     draw_opaque(&road, 0, ROAD_Y, road.h);
     draw_rect(0, ROAD_Y - 1, SCREEN_W, 1, theme->line);

@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "icons.h"
+#include "sound.h"
 #include "ui.h"
 
 #define SETTINGS "settings.txt"
@@ -28,7 +29,7 @@ static const struct { const char *name; u32 colour[BACKGROUNDS]; } texts[TEXTS] 
     { "Rose", { RGB(0xFFD0DC), RGB(0x5A1638) } }, { "Amber", { RGB(0xFFC46B), RGB(0x703600) } },
 };
 
-Settings settings;
+Settings settings = { .sounds = 1 };
 static Theme now;
 const Theme *theme = &now;
 volatile int running = 1;
@@ -54,6 +55,9 @@ void settings_load(void) {
         else if (sscanf(line, "background=%d", &n) == 1) settings.background = within(n, BACKGROUNDS);
         else if (sscanf(line, "highlight=%d", &n) == 1) settings.highlight = within(n, HIGHLIGHTS);
         else if (sscanf(line, "text=%d", &n) == 1) settings.text = within(n, TEXTS);
+        else if (sscanf(line, "sounds=%d", &n) == 1) settings.sounds = !!n;
+        else if (sscanf(line, "autoplay=%d", &n) == 1) settings.autoplay = !!n;
+        else if (sscanf(line, "shuffle=%d", &n) == 1) settings.shuffle = !!n;
     }
     if (f) fclose(f);
     settings_apply();
@@ -65,6 +69,8 @@ void settings_save(void) {
     if (!f) return;
     fprintf(f, "style=%d\nbackground=%d\nhighlight=%d\ntext=%d\n", settings.style,
             settings.background, settings.highlight, settings.text);
+    fprintf(f, "sounds=%d\nautoplay=%d\nshuffle=%d\n", settings.sounds, settings.autoplay,
+            settings.shuffle);
     fclose(f);
 }
 
@@ -110,4 +116,11 @@ unsigned new_buttons(unsigned *before) {
     unsigned pressed = pad.Buttons & ~*before;
     *before = pad.Buttons;
     return pressed;
+}
+
+void menu_move(unsigned pressed, int *at, int count) {
+    int step = !!(pressed & PSP_CTRL_DOWN) - !!(pressed & PSP_CTRL_UP);
+    if (!step) return;
+    *at = (*at + step + count) % count;
+    sound_play(SOUND_MOVE);
 }
