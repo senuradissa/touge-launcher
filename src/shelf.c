@@ -32,12 +32,13 @@
 #define ROWS 6
 #define ABOUT_X 324
 
-enum { RECENT, ALL, FAVOURITES, PSP_GAMES, PS1_GAMES, APPS, MUSIC };
-static const char *group_names[] = { "Recent", "All", "Favourites", "PSP", "PS1", "Apps", "Music" };
-static const int tabs[] = { RECENT, PSP_GAMES, PS1_GAMES, APPS, MUSIC };
-static const int categories[] = { ALL, FAVOURITES, PSP_GAMES, PS1_GAMES, APPS };
-#define TABS 5
-#define CATEGORIES 5
+/* PS1 games have no list of their own, and are under Recent and All. */
+enum { RECENT, ALL, FAVOURITES, PSP_GAMES, APPS, MUSIC };
+static const char *group_names[] = { "Recent", "All", "Favourites", "PSP", "Apps", "Music" };
+static const int tabs[] = { RECENT, PSP_GAMES, APPS, MUSIC };
+static const int categories[] = { ALL, FAVOURITES, PSP_GAMES, APPS };
+#define TABS 4
+#define CATEGORIES 4
 
 static int in_library, tab, category;
 static int counts[CATEGORIES];
@@ -49,7 +50,6 @@ static int belongs(const Game *g, int group) {
     switch (group) {
     case FAVOURITES: return g->favourite;
     case PSP_GAMES: return g->kind == GAME_DISC || g->kind == GAME_STORE;
-    case PS1_GAMES: return g->kind == GAME_PS1;
     case APPS: return g->kind == GAME_HOMEBREW;
     case MUSIC: return 0;
     default: return 1;

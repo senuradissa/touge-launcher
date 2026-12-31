@@ -21,7 +21,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-2048);
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "0.7"      /* goes up with every build that is handed out */
+#define VERSION "0.8"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
