@@ -1,5 +1,6 @@
 #include <pspctrl.h>
 #include <pspkernel.h>
+#include <psppower.h>
 #include <stdio.h>
 #include <string.h>
 #include <systemctrl.h>
@@ -20,7 +21,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-2048);
 
 #define HOME "ms0:/PSP/GAME/TougeLauncher"
-#define VERSION "0.6"      /* goes up with every build that is handed out */
+#define VERSION "0.7"      /* goes up with every build that is handed out */
 #define LEFT 32
 #define SHOULDERS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
 
@@ -36,9 +37,17 @@ static int on_exit(int a, int b, void *c) {
     return 0;
 }
 
+static int on_power(int count, int info, void *c) {
+    (void)count; (void)c;
+    if (info & (PSP_POWER_CB_SUSPENDING | PSP_POWER_CB_STANDBY)) music_sleep(1);
+    if (info & PSP_POWER_CB_RESUME_COMPLETE) music_sleep(0);
+    return 0;
+}
+
 static int callback_thread(SceSize args, void *argp) {
     (void)args; (void)argp;
     sceKernelRegisterExitCallback(sceKernelCreateCallback("exit", on_exit, NULL));
+    scePowerRegisterCallback(-1, sceKernelCreateCallback("power", on_power, NULL));
     sceKernelSleepThreadCB();
     return 0;
 }
@@ -369,7 +378,7 @@ int main(int argc, char *argv[]) {
     find_games(self);
     start_loading();
     if (settings.autoplay && track_count)
-        music_play(settings.shuffle ? sceKernelGetSystemTimeLow() / 7 % track_count : 0);
+        music_play(settings.shuffle ? sceKernelGetSystemTimeLow() / 7 % track_count : 0, 0);
 
     while (running) {
         unsigned last = before, pressed = new_buttons(&before), move = pressed;

@@ -8,7 +8,7 @@ A game launcher for the PSP, with two looks to choose from:
   favourites and play history.
 
 Both play your own MP3 files, from the `MUSIC` folder at the top level of the
-Memory Stick.
+Memory Stick. Folders inside it are shown as folders.
 
 Early days. It runs from the Memory Stick and does not write to the PSP's
 internal flash. It saves two files in its own folder: `settings.txt`, and
@@ -46,7 +46,7 @@ To get the PSP menu back, hold Select while the PSP starts.
 
 - Left / Right: choose (hold to go faster)
 - L / R: switch between games, apps and music, or between lists
-- Music: Up / Down choose, X plays or pauses, Left / Right skip, Square shuffles
+- Music: Up / Down choose, X opens a folder, plays or pauses, O goes back, Left / Right skip, Square shuffles
 - X: start (X again skips the animation, O goes back)
 - Start > Show speed, or L and R together: show frames per second, and the
   milliseconds taken by the program + the graphics chip

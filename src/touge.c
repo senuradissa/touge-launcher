@@ -130,7 +130,7 @@ static void draw(int error) {
     }
 
     if (current == MUSIC) {
-        music_tab_draw(SHELF_X, 38, 416, 4, 312);
+        music_tab_draw(SHELF_X, 36, 416, 5, 312);
     } else if (s->count) {
         const Game *g = &games[s->first + s->selected];
         draw_text_sliding(SHELF_X, 142, 312, 1.1f, theme->ink, g->title);

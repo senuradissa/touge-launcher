@@ -12,10 +12,13 @@
 #include "ui.h"
 
 #define MAX_FRAME 1152          /* samples in one MP3 frame, at most */
+#define NO_MORE_DATA 0x80671402
 #define SEARCH (256 * 1024)     /* how far to look for the start of the music */
 
 Track tracks[MAX_TRACKS];
 int track_count;
+Folder folders[MAX_FOLDERS];
+int folder_count, music_scans;
 
 static u8 stream[64 * 1024] __attribute__((aligned(64)));
 static u8 decoded[MAX_FRAME * 4 * 2] __attribute__((aligned(64)));
@@ -25,6 +28,8 @@ static s16 out[2][MAX_FRAME * 2] __attribute__((aligned(64)));
 static volatile int want = -1;          /* a track, or -1 for silence */
 static volatile int request;            /* goes up with every new choice */
 static volatile int paused, held;
+static volatile int folder;             /* where the next track comes from */
+static volatile int asleep, sleeps;     /* sleeps counts every change */
 static volatile int start_at;           /* where in the file to begin, or 0 */
 static volatile float target = 1, fade_step = 1;
 
@@ -33,7 +38,7 @@ static volatile int file_open, position, file_size, seconds;
 static int first_frame;                 /* where the music starts in the file */
 static int seconds_before;              /* played before the file was held */
 
-static char held_path[256];
+static char held_path[256], held_folder[64];
 static SceUID thread = -1;
 
 typedef struct { int offset, rate, samples; } Frame;
@@ -141,12 +146,17 @@ static void output(const s16 *in, int samples, int channels, float *volume) {
 
 /* Plays one track until it ends (1), something else is wanted (0) or it turns out
  * not to work (-1). */
-static int play(const char *path, int from, int serial) {
+static int play(const char *path, int from, int serial, int naps) {
     Frame frame;
     int result = -1, mp3 = -1, channel = -1;
     float volume = target;
 
     int fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    /* The Memory Stick takes a moment to come back after USB or sleep. */
+    for (int tries = 0; fd < 0 && from && tries < 20; tries++) {
+        sceKernelDelayThread(200000);
+        fd = sceIoOpen(path, PSP_O_RDONLY, 0777);
+    }
     if (fd < 0) return -1;
     int end = sceIoLseek32(fd, 0, PSP_SEEK_END);
     u8 tag[3];
@@ -166,15 +176,16 @@ static int play(const char *path, int from, int serial) {
     unsigned long long played = 0;
     int failures = 0;
     for (;;) {
-        if (serial != request || held) { result = 0; break; }
+        if (serial != request || held || naps != sleeps) { result = 0; break; }
         if (paused) { sceKernelDelayThread(20000); continue; }
 
         int added = sceMp3CheckStreamDataNeeded(mp3) > 0 ? feed(mp3, &fd, path) : 0;
         s16 *pcm;
         int bytes = sceMp3Decode(mp3, &pcm);
         if (bytes <= 0) {
-            /* The end, unless there was more to read. */
-            if (added > 0 && ++failures < 20) continue;
+            /* The end, unless there was more to read. Starting halfway, the first
+             * frames can also fail, as they build on ones before them. */
+            if ((added > 0 || (bytes < 0 && (unsigned)bytes != NO_MORE_DATA)) && ++failures < 20) continue;
             result = played ? 1 : -1;
             break;
         }
@@ -195,26 +206,34 @@ done:
     return result;
 }
 
-/* The track after this one that is worth trying, or -1. */
+/* The track after this one in the folder that is worth trying, or -1. */
 static int following(int track, int step) {
-    int usable = 0, next = track;
+    const Folder *f = &folders[folder];
+    int usable = 0, next = track - f->first;
 
-    for (int i = 0; i < track_count; i++) usable += !tracks[i].unplayable;
+    for (int i = 0; i < f->count; i++) usable += !tracks[f->first + i].unplayable;
     if (!usable) return -1;
     if (settings.shuffle && usable > 1) {
-        do next = (sceKernelGetSystemTimeLow() / 7 + rand()) % track_count;
-        while (next == track || tracks[next].unplayable);
-        return next;
+        do next = (sceKernelGetSystemTimeLow() / 7 + rand()) % f->count;
+        while (f->first + next == track || tracks[f->first + next].unplayable);
+        return f->first + next;
     }
-    do next = (next + step + track_count) % track_count;
-    while (tracks[next].unplayable);
-    return next;
+    do next = (next + step + f->count) % f->count;
+    while (tracks[f->first + next].unplayable);
+    return f->first + next;
+}
+
+/* Makes the player go on from what was last heard. Reading is ahead of that. */
+static void resume_here(void) {
+    seconds_before = seconds;
+    start_at = position - (int)sizeof(stream) * 3 / 4;
+    if (start_at < first_frame) start_at = first_frame;
 }
 
 static int player(SceSize args, void *argp) {
     (void)args; (void)argp;
     for (;;) {
-        if (want < 0 || held) {
+        if (want < 0 || held || asleep) {
             sceKernelDelayThread(20000);
             continue;
         }
@@ -223,25 +242,36 @@ static int player(SceSize args, void *argp) {
             file_open = 0;
             continue;
         }
-        int serial = request, track = want, from = start_at;
+        int serial = request, naps = sleeps, track = want, from = start_at;
         start_at = 0;
-        if (!from) seconds_before = 0;
+        if (!from) seconds_before = first_frame = 0;
         seconds = seconds_before;
         position = from;
-        int result = start_decoder() < 0 ? -1 : play(tracks[track].path, from, serial);
+        int result = start_decoder() < 0 ? -1 : play(tracks[track].path, from, serial, naps);
         file_open = 0;
-        if (result < 0) tracks[track].unplayable = 1;
-        if (result && serial == request) want = following(track, 1);
+        if (serial != request || held) continue;
+        if (naps != sleeps) {
+            resume_here();
+        } else if (result < 0 && from) {
+            start_at = 0;       /* play it from the top instead */
+        } else {
+            if (result < 0) tracks[track].unplayable = 1;
+            want = following(track, 1);
+        }
     }
     return 0;
 }
 
-static int by_path(const void *a, const void *b) {
-    return strcasecmp(((const Track *)a)->path, ((const Track *)b)->path);
+static int by_folder(const void *a, const void *b) {
+    const Track *x = a, *y = b;
+    if (!x->folder[0] != !y->folder[0]) return x->folder[0] ? -1 : 1;
+    int order = strcasecmp(x->folder, y->folder);
+    return order ? order : strcasecmp(x->name, y->name);
 }
 
-static void scan_folder(const char *folder, int depth) {
-    int dir = sceIoDopen(folder);
+/* inside is the folder's path within MUSIC. */
+static void scan_folder(const char *path, const char *inside, int depth) {
+    int dir = sceIoDopen(path);
     SceIoDirent entry;
 
     if (dir < 0) return;
@@ -250,13 +280,15 @@ static void scan_folder(const char *folder, int depth) {
         Track *t = &tracks[track_count];
         int length = strlen(entry.d_name);
         if (entry.d_name[0] != '.' &&
-            snprintf(t->path, sizeof(t->path), "%s/%s", folder, entry.d_name) < (int)sizeof(t->path)) {
+            snprintf(t->path, sizeof(t->path), "%s/%s", path, entry.d_name) < (int)sizeof(t->path)) {
             if (FIO_S_ISDIR(entry.d_stat.st_mode)) {
-                char deeper[256];
+                char deeper[256], name[64];
                 strcpy(deeper, t->path);
-                if (depth) scan_folder(deeper, depth - 1);
+                snprintf(name, sizeof(name), inside[0] ? "%s / %s" : "%s%s", inside, entry.d_name);
+                if (depth) scan_folder(deeper, name, depth - 1);
             } else if (length > 4 && !strcasecmp(entry.d_name + length - 4, ".mp3")) {
                 snprintf(t->name, sizeof(t->name), "%.*s", length - 4, entry.d_name);
+                snprintf(t->folder, sizeof(t->folder), "%s", inside);
                 t->unplayable = 0;
                 track_count++;
             }
@@ -268,12 +300,23 @@ static void scan_folder(const char *folder, int depth) {
 
 void music_scan(void) {
     track_count = 0;
-    scan_folder("ms0:/MUSIC", 2);
-    scan_folder("ms0:/PSP/MUSIC", 2);
-    qsort(tracks, track_count, sizeof(Track), by_path);
+    scan_folder("ms0:/MUSIC", "", 2);
+    scan_folder("ms0:/PSP/MUSIC", "", 2);
+    qsort(tracks, track_count, sizeof(Track), by_folder);
+
+    folders[0] = (Folder){ "All songs", 0, track_count };
+    folder_count = 1;
+    for (int i = 0; i < track_count; i++) {
+        if (!i || strcasecmp(tracks[i].folder, tracks[i - 1].folder)) {
+            if (folder_count == MAX_FOLDERS) break;
+            folders[folder_count++] = (Folder){ tracks[i].folder[0] ? tracks[i].folder : "Other songs", i, 0 };
+        }
+        folders[folder_count - 1].count++;
+    }
+    music_scans++;
 }
 
-void music_play(int track) {
+void music_play(int track, int from) {
     if (track < 0 || track >= track_count) return;
     if (thread < 0) {
         /* Above everything that draws or loads, so it never stutters. */
@@ -284,6 +327,7 @@ void music_play(int track) {
     paused = 0;
     tracks[track].unplayable = 0;
     start_at = 0;
+    folder = from;
     want = track;
     request++;
 }
@@ -293,10 +337,11 @@ void music_pause(void) {
 }
 
 void music_skip(int step) {
-    if (want >= 0) music_play(following(want, step));
+    if (want >= 0) music_play(following(want, step), folder);
 }
 
 int music_track(void) { return want; }
+int music_folder(void) { return folder; }
 int music_paused(void) { return paused; }
 int music_seconds(void) { return seconds; }
 
@@ -310,11 +355,14 @@ void music_fade(int down, float length) {
 }
 
 void music_hold(void) {
-    held_path[0] = 0;
-    if (want >= 0) strcpy(held_path, tracks[want].path);
     held = 1;
     while (file_open) sceKernelDelayThread(4000);
-    seconds_before = seconds;
+    held_path[0] = 0;
+    if (want < 0) return;
+    /* The lists may be different afterwards, so remember names. */
+    strcpy(held_path, tracks[want].path);
+    snprintf(held_folder, sizeof(held_folder), "%s", folders[folder].name);
+    resume_here();
 }
 
 void music_release(void) {
@@ -322,12 +370,18 @@ void music_release(void) {
 
     for (int i = 0; held_path[0] && i < track_count; i++)
         if (!strcmp(tracks[i].path, held_path)) found = i;
-    if (found >= 0) {
-        /* Reading is ahead of what was heard. */
-        start_at = position - (int)sizeof(stream) * 3 / 4;
-        if (start_at < first_frame) start_at = first_frame;
+    if (held_path[0]) {
+        folder = 0;
+        for (int i = 0; i < folder_count; i++)
+            if (!strcmp(folders[i].name, held_folder)) folder = i;
     }
     want = found;
     target = 1;
     held = 0;
+}
+
+void music_sleep(int now) {
+    asleep = now;
+    sleeps++;
+    for (int i = 0; now && file_open && i < 50; i++) sceKernelDelayThread(4000);
 }

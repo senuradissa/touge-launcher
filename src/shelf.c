@@ -190,10 +190,10 @@ static void draw_home(int error) {
     draw_status();
 
     if (in_music()) {
-        music_tab_draw(LEFT, 42, 440, 7, 440);
+        music_tab_draw(LEFT, 42, 440, 9, 440);
         draw_text(LEFT, 258, .7f, theme->ink, ALIGN_LEFT, settings.shuffle
-                  ? "×  Play / Pause      ← →  Skip      □  Shuffle is on"
-                  : "×  Play / Pause      ← →  Skip      □  Shuffle is off");
+                  ? "×  Open / Play / Pause      ← →  Skip      □  Shuffle is on"
+                  : "×  Open / Play / Pause      ← →  Skip      □  Shuffle is off");
         return;
     }
     if (count) {
